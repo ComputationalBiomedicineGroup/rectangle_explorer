@@ -3,6 +3,10 @@
 The version is in `package.json` and the page footer (`public/index.html`); a test checks they
 match and that this file has an entry for it. The deployed page also shows the commit.
 
+## 0.4.1 – 2026-12-11
+
+- Smaller title band (smaller heading, less padding), so the files and figures start higher.
+
 ## 0.4.0 – 2026-12-11
 
 - Looks like finotellolab.org: indigo header bar, a title band with the lab's DNA image, a
