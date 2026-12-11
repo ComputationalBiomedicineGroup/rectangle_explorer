@@ -6,18 +6,15 @@
     <!-- Security policy: the page may only load its own files and connect to its own site, so it
          can't send data anywhere else. The hash allows the inline theme script below; update it
          when that script changes (see README). 'wasm-unsafe-eval' lets h5wasm compile WebAssembly. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8X4/h0iI8lChH9QkdlJaLk8mqTZ80PJmGl+K5Jnr1mE=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-i94VQHDwEJPDmhj65PY3gL9mVOfXtviGQUimgV3iRmU=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
     <meta name="description" content="Explore Rectangle cell-type deconvolution results in your browser. No data is transferred: your files never leave your computer.">
-    <meta name="theme-color" content="#0b0920">
+    <meta name="theme-color" content="#4d1ee7">
     <script>
-        // Theme before first paint: the visitor's choice, else the system setting (see theme.js).
+        // Theme before first paint: light like finotellolab.org, dark only if the visitor chose it (see theme.js).
         (function () {
             var stored = null;
             try { stored = localStorage.getItem("theme"); } catch (e) {}
-            var theme = stored === "light" || stored === "dark" ? stored
-                : (window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-            document.documentElement.dataset.theme = theme;
-            document.querySelector('meta[name="theme-color"]').content = theme === "light" ? "#fbfbfe" : "#0b0920";
+            document.documentElement.dataset.theme = stored === "dark" ? "dark" : "light";
         })();
     </script>
     <title>Rectangle explorer</title>
@@ -34,13 +31,11 @@
 <header class="site-header">
     <div class="container header-inner">
         <a class="brand" href="./" aria-label="Rectangle explorer, start">
-            <img class="brand-logo on-dark" src="img/rectangle-logo-white.svg" alt="Rectangle" width="128" height="45">
-            <img class="brand-logo on-light" src="img/rectangle-logo.svg" alt="Rectangle" width="128" height="45">
+            <img class="brand-logo" src="img/rectangle-logo-white.svg" alt="Rectangle" width="128" height="45">
         </a>
         <a class="lab-badge" href="https://finotellolab.org/" target="_blank" rel="noopener">
             <span class="lab-badge-by">by</span>
-            <img class="on-dark" src="img/finotello-lab-logo.svg" alt="Finotello Lab" width="100" height="20">
-            <img class="on-light" src="img/finotello-lab-logo-dark.svg" alt="Finotello Lab" width="100" height="20">
+            <img src="img/finotello-lab-logo.svg" alt="Finotello Lab" width="100" height="20">
         </a>
         <nav class="main-nav main-nav-static" aria-label="Main">
             <ul class="nav-links">
@@ -58,11 +53,16 @@
 <main id="main" class="site-main">
 
     <!-- Start: choose files -->
-    <section class="container page" data-view="start">
+    <section class="view" data-view="start">
+        <div class="pagehead">
+            <div class="container">
+                <span class="label">Rectangle explorer</span>
+                <h1>Explore a deconvolution result</h1>
+                <p class="lead">See the cell-type fractions Rectangle estimated, the signature genes behind each cell type and how they follow the fractions in your bulk samples.</p>
+            </div>
+        </div>
+        <div class="container page">
         <div class="start-head">
-            <span class="label">Rectangle explorer</span>
-            <h1>Explore a deconvolution result</h1>
-            <p class="lead">See the cell-type fractions Rectangle estimated, the signature genes behind each cell type and how they follow the fractions in your bulk samples.</p>
             <div class="privacy">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                 <div>
@@ -133,21 +133,25 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
             </ul>
             <p class="muted">GitHub Pages, which hosts the page, sees that the page was visited, as any website does, but never your files.</p>
         </div>
+        </div>
     </section>
 
     <!-- Analysis -->
-    <section class="container page" data-view="analysis" hidden>
-        <div class="page-head">
-            <div>
-                <span class="label">Rectangle explorer /</span>
-                <h1 data-analysis-name></h1>
-                <div class="meta" data-analysis-meta></div>
-            </div>
-            <div class="page-actions">
-                <button type="button" class="btn btn-ghost btn-sm" data-export-fractions>Fractions (CSV)</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-open-other>Open other files</button>
+    <section class="view" data-view="analysis" hidden>
+        <div class="pagehead">
+            <div class="container page-head">
+                <div>
+                    <span class="label">Rectangle explorer /</span>
+                    <h1 data-analysis-name></h1>
+                    <div class="meta" data-analysis-meta></div>
+                </div>
+                <div class="page-actions">
+                    <button type="button" class="btn btn-light btn-sm" data-export-fractions>Fractions (CSV)</button>
+                    <button type="button" class="btn btn-light btn-sm" data-open-other>Open other files</button>
+                </div>
             </div>
         </div>
+        <div class="container page">
 
         <div class="detail-grid charts-grid">
             <figure class="figure" data-fractions-figure>
@@ -214,6 +218,7 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
         </div>
 
         <div data-explore-slot></div>
+        </div>
     </section>
 </main>
 
@@ -326,7 +331,7 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
             <img class="on-light" src="img/finotello-lab-logo-dark.svg" alt="Finotello Lab" width="110" height="22">
         </a>
         <span>Runs in your browser · no data transferred</span>
-        <span class="footer-version" title="Explorer version and commit">v0.3.0 · <span data-commit>dev</span></span>
+        <span class="footer-version" title="Explorer version and commit">v0.4.0 · <span data-commit>dev</span></span>
         <nav class="footer-links" aria-label="Footer">
             <a href="https://rectanglepy.readthedocs.io/" target="_blank" rel="noopener">Docs</a>
             <a href="https://github.com/ComputationalBiomedicineGroup/Rectangle" target="_blank" rel="noopener">GitHub</a>

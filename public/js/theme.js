@@ -1,11 +1,11 @@
 /* Theme toggle and file drop zones (from the web app's static/js/site.js).
-   The initial theme is set by the inline script in index.html. Figures listen for "themechange". */
+   The initial theme is set by the inline script in index.html: light, like
+   finotellolab.org, unless the visitor chose dark. Figures listen for "themechange". */
 
 const html = document.documentElement;
 
 function setTheme(theme, remember) {
     html.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]').content = theme === "light" ? "#fbfbfe" : "#0b0920";
     if (remember) {
         try { localStorage.setItem("theme", theme); } catch (e) { /* private mode */ }
     }
@@ -20,14 +20,7 @@ function setTheme(theme, remember) {
 document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
     btn.addEventListener("click", () => setTheme(html.dataset.theme === "light" ? "dark" : "light", true));
 });
-if (window.matchMedia) {
-    matchMedia("(prefers-color-scheme: light)").addEventListener("change", (e) => {
-        let stored = null;
-        try { stored = localStorage.getItem("theme"); } catch (err) { /* private mode */ }
-        if (!stored) setTheme(e.matches ? "light" : "dark", false);
-    });
-}
-setTheme(html.dataset.theme === "light" ? "light" : "dark", false);
+setTheme(html.dataset.theme === "dark" ? "dark" : "light", false);
 
 /** File drop zones: show the chosen file name, highlight while dragging. */
 export function initDropzones(scope = document) {

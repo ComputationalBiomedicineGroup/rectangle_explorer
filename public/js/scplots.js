@@ -134,7 +134,7 @@ export function umapPlot(container, { umap, codes, categories, mode }) {
 }
 
 function legend(ctx, top, items, v, rampLegend) {
-    ctx.font = `11px ${v("--font-sans") || "sans-serif"}`;
+    ctx.font = `12px ${v("--font-sans") || "sans-serif"}`;
     ctx.textBaseline = "middle";
     let x = 14;
     const y = top + 14;
@@ -143,7 +143,7 @@ function legend(ctx, top, items, v, rampLegend) {
         for (let k = 0; k <= 10; k++) g.addColorStop(k / 10, rampColor(rampLegend.ramp, LOW + ((1 - LOW) * k) / 10));
         ctx.fillStyle = g;
         ctx.fillRect(x, y - 4, 70, 8);
-        ctx.fillStyle = v("--muted");
+        ctx.fillStyle = v("--text");
         ctx.fillText(rampLegend.label, x + 78, y);
         x += 78 + ctx.measureText(rampLegend.label).width + 18;
     }
@@ -152,7 +152,7 @@ function legend(ctx, top, items, v, rampLegend) {
         ctx.beginPath();
         ctx.arc(x + 4, y, 4, 0, 2 * Math.PI);
         ctx.fill();
-        ctx.fillStyle = v("--muted");
+        ctx.fillStyle = v("--text");
         ctx.fillText(label, x + 13, y);
         x += 13 + ctx.measureText(label).width + 18;
     }

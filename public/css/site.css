@@ -9,10 +9,7 @@
 }
 
 /* Start */
-.start-head { max-width: 720px; margin-bottom: 40px; }
-.start-head .label { display: block; margin-bottom: 12px; }
-.start-head h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 0 0 16px; }
-.lead { font-size: 1.05rem; color: var(--text); margin: 0 0 20px; }
+.start-head { max-width: 760px; margin-bottom: 40px; }
 .privacy {
     display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 14px 16px;
     font-size: .92rem; color: var(--text);
@@ -103,3 +100,149 @@
 .heatmap-more { margin-top: 10px; font-size: .85rem; }
 .fig-block .compare-field { margin-top: 0; margin-bottom: 8px; }
 .charts-grid .figure-exports, .explore .figure-exports { margin-top: 6px; }
+
+/* ==========================================================================
+   Finotello Lab look (finotellolab.org): indigo header bar and title band,
+   white page, the lab's display font, outlined uppercase buttons. Text sizes
+   and greys are chosen for readability: every text has at least 4.5:1 contrast.
+   ========================================================================== */
+
+:root {
+    --indigo-deep: #1f109a;
+    --indigo-700: #3a16b0;
+    --font-display: "MSCHN", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --header-h: 72px;
+    --radius-card: 14px;
+
+    /* Dark theme (chosen with the toggle): lighter greys than before, so small text stays readable. */
+    --text: #d9d5f0;
+    --muted: #b1acd2;
+    --faint: #a29dc4;
+}
+:root[data-theme="light"] {
+    --bg: #ffffff;
+    --surface: #faf9ff;
+    --line: #e8e8ef;
+    --line-strong: #d4d1e4;
+    --line-hover: #a9a3cf;
+    --ink: #1a1a2e;
+    --text: #2b2b3a;
+    --muted: #55556a;
+    --faint: #5f5f74;
+    --violet: #4d1ee7;
+    --link-hover: #1f109a;
+}
+
+html { font-size: 17px; }
+body { font-size: 1rem; }
+h1, h2, h3, .fig-title, .section-title, .btn, .tab, .seg, .label { font-family: var(--font-display); }
+h1, h2 { letter-spacing: 0; }
+:focus-visible { outline-width: 3px; outline-offset: 3px; }
+
+/* Header: the lab's indigo bar, in both themes */
+.site-header { background: var(--indigo); border-bottom: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.brand-logo { height: 38px; }
+.lab-badge { opacity: .9; border-left-color: rgba(255, 255, 255, .35); }
+.lab-badge-by { color: #fff; font-size: .8rem; }
+.lab-badge img { height: 20px; }
+.nav-links a { color: rgba(255, 255, 255, .88); font-family: var(--font-display); font-size: 1rem; }
+.nav-links a:hover, .nav-links a.active { color: #fff; text-decoration: underline; text-underline-offset: 5px; }
+.theme-toggle { color: #fff; border-color: rgba(255, 255, 255, .4); }
+.theme-toggle:hover { color: #fff; border-color: #fff; }
+.site-header :focus-visible { outline-color: #ffd200; }
+
+/* Title band, like the lab's sub-pages (its DNA image on finotellolab.org, indigo elsewhere) */
+.view { display: block; }
+.view[hidden] { display: none; }
+.pagehead {
+    position: relative; color: #fff;
+    background: var(--indigo-deep) url("/images/dna_band.jpg") center / cover no-repeat;
+}
+.pagehead::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(90deg, rgba(30, 16, 90, .78), rgba(30, 16, 90, .4));
+}
+.pagehead .container { position: relative; z-index: 1; padding-top: 56px; padding-bottom: 56px; }
+.pagehead .label { display: block; margin-bottom: 14px; color: rgba(255, 255, 255, .88); font-size: 1rem; letter-spacing: 0; }
+.pagehead h1 { color: #fff; font-weight: 400; font-size: clamp(2.3rem, 5vw, 3.6rem); line-height: 1.08; margin: 0; overflow-wrap: anywhere; }
+.pagehead .lead { color: #fff; font-size: 1.2rem; line-height: 1.55; max-width: 640px; margin: 18px 0 0; }
+.pagehead .page-head { margin-bottom: 0; align-items: flex-end; }
+.pagehead .page-head h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
+.pagehead .meta { margin-top: 14px; font-family: var(--font-sans); font-size: .9rem; color: rgba(255, 255, 255, .9); }
+.page { padding-top: 48px; }
+
+/* Buttons: the lab's bold, uppercase buttons with a 2px border */
+.btn {
+    border-width: 2px; border-radius: 6px; padding: 11px 22px;
+    font-weight: 700; font-size: .82rem; letter-spacing: .05em; text-transform: uppercase;
+}
+.btn-sm { padding: 7px 14px; font-size: .74rem; }
+.btn-primary { background: var(--indigo); border-color: var(--indigo); }
+.btn-primary:hover { background: var(--indigo-700); border-color: var(--indigo-700); }
+.btn-ghost { color: var(--violet); border-color: var(--violet); }
+.btn-ghost:hover { color: #fff; background: var(--indigo); border-color: var(--indigo); }
+.btn-light { color: #fff; background: transparent; border-color: #fff; }
+.btn-light:hover { color: var(--indigo); background: #fff; }
+.pagehead :focus-visible { outline-color: #ffd200; }
+
+/* Cards: the lab's rounded callouts */
+.privacy { border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); padding: 18px 22px; font-size: 1rem; }
+.dropzone { border: 2px dashed var(--line-strong); border-radius: var(--radius-card); background: var(--surface); padding: 36px 20px; }
+.dropzone:hover, .dropzone.is-dragging { border-color: var(--violet); background: var(--tint); }
+.dropzone-title { font-size: 1rem; }
+.dropzone-hint { color: var(--muted); font-size: .85rem; }
+.dropzone-file { font-size: .85rem; }
+.howto pre { border-radius: var(--radius-card); font-size: .82rem; }
+
+/* Headings */
+.section-title { font-size: 1.35rem; font-weight: 400; margin-bottom: 18px; }
+.fig-title { font-size: 1.2rem; font-weight: 700; }
+.fig-title-lg { font-size: 1.35rem; }
+.fig-desc { font-size: .92rem; color: var(--text); }
+.explore-head h2 { font-size: clamp(1.7rem, 3vw, 2.2rem); }
+.explore-panel h3 { font-size: 1.45rem; font-weight: 400; }
+
+/* Small text: sans instead of tiny monospace, darker greys */
+.label { font-size: .85rem; letter-spacing: .01em; }
+.field label { font-size: .95rem; color: var(--ink); }
+.field-help, .field-help ul { font-size: .85rem; color: var(--muted); line-height: 1.5; }
+.optional { font-size: .8rem; color: var(--muted); }
+.kv { font-size: .92rem; }
+.kv dt { font-family: var(--font-sans); font-size: .85rem; color: var(--muted); padding-top: 1px; }
+.meta { font-family: var(--font-sans); font-size: .88rem; color: var(--muted); }
+.data-table th { font-family: var(--font-sans); font-size: .82rem; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.data-table .row-sub { font-size: .8rem; color: var(--muted); }
+.legend li { font-size: .85rem; color: var(--text); }
+.figure-caption { font-size: .85rem; color: var(--muted); }
+.explore-facts, .explore-status { font-size: .9rem; color: var(--muted); }
+.explore-empty { color: var(--text); }
+.tooltip { font-size: .85rem; }
+.tooltip-sample { font-size: .8rem; color: var(--muted); }
+.ramp-legend { font-size: .78rem; color: var(--muted); }
+.figure-exports, .table-exports, .figure-exports .link-button, .table-exports .link-button { font-size: .82rem; }
+.privacy-points { font-size: .95rem; color: var(--text); }
+.umap-switch-label { font-size: .85rem; color: var(--muted); }
+.footer-version { font-size: .8rem; color: var(--muted); }
+
+/* Figure text (SVG units match screen pixels at the usual width) */
+.figure-plot .axis text { font-family: var(--font-sans); font-size: 11.5px; fill: var(--muted); }
+.figure-plot .axis .axis-title { font-size: 12px; fill: var(--muted); }
+.figure-plot .gene-label { font-size: 11px; fill: var(--text); }
+
+/* Cell-type tabs and the UMAP switch: selected = filled indigo, like the lab's toggles */
+.tab { font-size: .9rem; color: var(--text); border-color: var(--line-strong); }
+.tab[aria-selected="true"] { color: #fff; background: var(--indigo); border-color: var(--indigo); }
+.seg { color: var(--text); }
+.seg[aria-pressed="true"] { color: #fff; background: var(--indigo); border-color: var(--indigo); }
+.gene-lookup input { font-size: .92rem; }
+
+/* Footer: the lab's light grey footer */
+.site-footer { background: var(--surface); color: var(--muted); font-size: .9rem; }
+:root[data-theme="light"] .site-footer { background: #f3f3f6; border-top: 0; }
+.footer-links a { color: var(--text); }
+/* The three fields share rows, so labels, drop zones and help texts line up */
+.open-grid { row-gap: 8px; }
+.open-grid .field { grid-row: span 3; grid-template-rows: subgrid; align-content: start; }
+.open-grid .field > label { line-height: 1.5; }
+.open-grid .dropzone { min-height: 156px; align-content: center; }
+.link-button { font-family: var(--font-sans); font-size: .9rem; }

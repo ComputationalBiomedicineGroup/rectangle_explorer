@@ -3,6 +3,16 @@
 The version is in `package.json` and the page footer (`public/index.html`); a test checks they
 match and that this file has an entry for it. The deployed page also shows the commit.
 
+## 0.4.0 – 2026-12-11
+
+- Looks like finotellolab.org: indigo header bar, a title band with the lab's DNA image, a
+  white page, the lab's display font for headings and buttons, rounded cards and a grey footer.
+  The font and image are loaded from the lab site, so they appear only on finotellolab.org;
+  elsewhere the page falls back to IBM Plex Sans and a plain indigo band.
+- Easier to read: larger text, darker greys (every text at least 4.5:1 contrast, also in the
+  dark theme), sans-serif instead of small monospace for labels, table headers and axes.
+- Light theme by default, like the lab site; the dark theme stays available with the toggle.
+
 ## 0.3.0 – 2026-12-11
 
 - Calmer page: every plot has a title saying what it answers and a short line on how to read

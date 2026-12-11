@@ -105,7 +105,9 @@ example written by rectanglepy and compare the explorer's numbers with the Pytho
 
 BSD 3-Clause, see [LICENSE](LICENSE). Includes [h5wasm](https://github.com/usnistgov/h5wasm)
 (NIST, see `public/js/vendor/h5wasm/LICENSE.txt`) and the IBM Plex fonts (SIL Open Font
-License, see `public/fonts/`).
+License, see `public/fonts/`). The Finotello Lab's display font and title-band image are not in
+this repository: the page loads them from the lab site (`/fonts/`, `/images/dna_band.jpg` on
+finotellolab.org), which serves the explorer.
 
 ### Single-cell reader
 
