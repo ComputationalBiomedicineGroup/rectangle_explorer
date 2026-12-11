@@ -70,6 +70,9 @@ npm test
 ```
 
 Pushes to `main` are tested and published to GitHub Pages by `.github/workflows/pages.yml`.
+Before publishing, `scripts/stamp_deploy.sh` puts the commit in the footer and adds it to every
+CSS and JS address (`site.css?v=<commit>`), so browsers never combine a new page with cached
+old files.
 The page footer shows the version and, on the published page, the commit. To release a new
 version, change it in `package.json` and the footer in `public/index.html` and add an entry to
 `CHANGELOG.md` (the tests check that the three agree).
