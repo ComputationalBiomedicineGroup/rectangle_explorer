@@ -13,7 +13,7 @@ import { mountExplorer } from "./explorer.js";
 import { addFigureExports, downloadCSV, slug } from "./exports.js";
 import { initDropzones } from "./theme.js";
 import { SingleCell } from "./sc.js";
-import { cellTypeSC, geneSC } from "./sc-views.js";
+import { cellTypeSC, geneSC, redrawSC, unknownSC } from "./sc-views.js";
 
 const EXAMPLE = {
     result: "example/finotello_hao.rect.h5",
@@ -178,11 +178,7 @@ function closeSC() {
     showError($("[data-sc-error]"), "");
 }
 
-let lastSC = {};
-document.addEventListener("themechange", () => {
-    if (lastSC.cellType) cellTypeSC(...lastSC.cellType);
-    if (lastSC.gene) geneSC(...lastSC.gene);
-});
+document.addEventListener("themechange", () => redrawSC());
 
 // Rendering -------------------------------------------------------------------------------
 
@@ -317,13 +313,10 @@ function renderExplorer(stem) {
             let color = (cellTypeColors(result.cellTypes).find((t) => t.name === name) || {}).color;
             // Cell types folded into "Other" have a grey that wouldn't stand out from the other cells.
             if (!color || color === "var(--series-other)") color = "var(--ink)";
-            lastSC.cellType = [panel, { sc: state.sc, cellType: name, markers: view.genes.map((g) => g.gene), color, onGene: showGene, fileStem: stem }];
-            cellTypeSC(...lastSC.cellType);
+            cellTypeSC(panel, { sc: state.sc, cellType: name, markers: view.genes.map((g) => g.gene), color, onGene: showGene, fileStem: stem });
         },
-        onGene: (panel, gene, isCurrent) => {
-            lastSC.gene = [panel, { sc: state.sc, gene, isCurrent, fileStem: stem }];
-            geneSC(...lastSC.gene);
-        },
+        onUnknown: () => unknownSC(),
+        onGene: (panel, gene, isCurrent, auto) => geneSC(panel, { sc: state.sc, gene, auto, fileStem: stem }),
     });
 }
 

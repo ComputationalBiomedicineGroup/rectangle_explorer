@@ -14,6 +14,7 @@
 import { addFigureExports, downloadCSV, slug } from "./exports.js";
 
 const NS = "http://www.w3.org/2000/svg";
+const HEATMAP_ROWS = 20;  // marker genes shown before "Show all"
 // Sequential blue from --ramp in base.css (per theme): low values recede toward the surface.
 let RAMP = readRamp();
 let redrawHeatmap = null;
@@ -23,7 +24,8 @@ document.addEventListener("themechange", () => {
 });
 
 /** options: { fractions: {samples, cell_types, values}, explore(view, name), hasBulk, noBulkMessage, fileStem,
-    onCellType(panel, name, result, showGene), onGene(panel, gene, isCurrent) } (the last two optional) */
+    onCellType(panel, name, result, showGene), onUnknown(), onGene(panel, gene, isCurrent, auto) } (the last three optional;
+    auto: the explorer chose the gene itself, e.g. the first marker of a cell type) */
 export function mountExplorer(root, options) {
     const fractions = options.fractions;
     const data = { cellType: null, unknown: null, gene: null };
@@ -50,7 +52,7 @@ export function mountExplorer(root, options) {
         const name = lookup.querySelector("input").value.trim();
         if (name) showGene(name, null);
     });
-    compareSelect.addEventListener("change", () => current.gene && showGene(current.gene, compareSelect.value));
+    compareSelect.addEventListener("change", () => current.gene && showGene(current.gene, compareSelect.value, true));
 
     function select(tab) {
         tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
@@ -73,12 +75,21 @@ export function mountExplorer(root, options) {
         data.cellType = result;
         setStatus(panel, "");
         text(panel, "[data-title]", name);
+        fill(panel, { cell: name });
         const facts = [`${result.marker_count} marker genes in the signature`];
         if (result.bias_factor !== null) facts.push(`mRNA bias factor ${result.bias_factor.toFixed(2)}`);
         if (result.has_bulk) facts.push(`${result.genes_in_bulk} found in the bulk expression`);
         text(panel, "[data-facts]", facts.join(" · "));
 
-        heatmap(panel.querySelector('[data-chart="heatmap"]'), result, (gene) => showGene(gene, name));
+        const more = panel.querySelector("[data-heatmap-more]");
+        let showAll = false;
+        const drawHeatmap = () => {
+            heatmap(panel.querySelector('[data-chart="heatmap"]'), result, (gene) => showGene(gene, name), showAll ? Infinity : HEATMAP_ROWS);
+            more.hidden = result.genes.length <= HEATMAP_ROWS;
+            more.textContent = showAll ? `Show the top ${HEATMAP_ROWS} only` : `Show all ${result.genes.length} marker genes`;
+        };
+        more.onclick = () => { showAll = !showAll; drawHeatmap(); };
+        drawHeatmap();
         geneTable(panel.querySelector("[data-table]"), result.genes, [
             { label: "Gene", value: (g) => g.gene, gene: true },
             { label: "log2 FC vs. next", value: (g) => fmt(g.log2_fc, 2), num: true, title: "Reference expression in this cell type vs. the next highest (log2 of CPM+1 ratio)" },
@@ -94,12 +105,12 @@ export function mountExplorer(root, options) {
                 x, y: result.score, xLabel: `${name} fraction`, yLabel: "Marker score (mean z)",
             });
             text(scoreFigure, "figcaption",
-                `Each dot is a sample: the mean z-scored bulk expression of ${name}'s marker genes vs. its estimated fraction` +
-                (result.score_r === null ? "." : ` (Pearson r = ${result.score_r.toFixed(2)}).`));
+                "Marker score: the mean of the marker genes' bulk expression, each z-scored across samples." +
+                (result.score_r === null ? "" : ` Pearson r = ${result.score_r.toFixed(2)}.`));
         }
         if (options.onCellType) options.onCellType(panel, name, result, (gene) => showGene(gene, name));
         const first = result.genes[0];
-        if (first) showGene(first.gene, name);
+        if (first) showGene(first.gene, name, true);
     }
 
     async function showUnknown() {
@@ -117,15 +128,16 @@ export function mountExplorer(root, options) {
         }
         data.unknown = result;
         setStatus(panel, "");
+        if (options.onUnknown) options.onUnknown();
         geneTable(panel.querySelector("[data-table]"), result.genes, [
             { label: "Gene", value: (g) => g.gene, gene: true },
             { label: "r with reconstruction error", value: (g) => fmt(g.corr_err, 2), num: true, title: "Correlation across samples between the unknown content and the gene's bulk minus reconstructed expression" },
             { label: "r with expression", value: (g) => fmt(g.corr_expr, 2), num: true, title: "Correlation across samples between the unknown content and the gene's bulk expression" },
         ], (gene) => showGene(gene, "Unknown"));
-        if (result.genes[0]) showGene(result.genes[0].gene, "Unknown");
+        if (result.genes[0]) showGene(result.genes[0].gene, "Unknown", true);
     }
 
-    async function showGene(gene, compareWith) {
+    async function showGene(gene, compareWith, auto = false) {
         current.gene = gene;
         const panel = panels.gene;
         panel.hidden = false;
@@ -146,6 +158,7 @@ export function mountExplorer(root, options) {
         const versus = compareSelect.value;
         setStatus(panel, "");
         text(panel, "[data-title]", result.gene);
+        fill(panel, { gene: result.gene, cell: versus });
         const facts = [];
         facts.push(result.marker_of && result.marker_of.length ? `Marker of ${result.marker_of.join(", ")}` : "Not a marker gene");
         if (result.unknown_corr && result.unknown_corr.corr_err !== null) facts.push(`r with unknown-content error ${result.unknown_corr.corr_err.toFixed(2)}`);
@@ -161,9 +174,7 @@ export function mountExplorer(root, options) {
                 x, y: result.bulk_log2, raw: result.bulk, xLabel: `${versus} fraction`, yLabel: `${result.gene} log2(expression + 1)`,
             });
             const r = pearson(x, result.bulk_log2);
-            text(bulkFigure, "figcaption",
-                `Each dot is a sample: ${result.gene} in the bulk vs. the estimated ${versus} fraction` +
-                (r === null ? "." : ` (Pearson r = ${r.toFixed(2)}).`));
+            text(bulkFigure, "figcaption", r === null ? "" : `Pearson r = ${r.toFixed(2)} across ${x.length} samples.`);
         } else {
             bulkFigure.hidden = true;
             bulkMissing.hidden = false;
@@ -176,9 +187,9 @@ export function mountExplorer(root, options) {
         refFigure.hidden = !result.cpm;
         if (result.cpm) {
             bars(refFigure.querySelector('[data-chart="reference"]'), result.reference_cell_types, result.cpm, versus);
-            text(refFigure, "figcaption", `${result.gene} in the single-cell reference: pseudo-bulk CPM per cell type, as used to build the signature.`);
+            text(refFigure, "figcaption", "Pseudo-bulk counts per million (CPM).");
         }
-        if (options.onGene) options.onGene(panel, result.gene, () => current.gene === gene);
+        if (options.onGene) options.onGene(panel, result.gene, () => current.gene === gene, auto);
     }
 
     // Data -------------------------------------------------------------------
@@ -283,10 +294,10 @@ export function mountExplorer(root, options) {
         tip.classList.add("is-visible");
     }
 
-    function heatmap(container, data, onGene) {
-        redrawHeatmap = () => heatmap(container, data, onGene);
+    function heatmap(container, data, onGene, limit = Infinity) {
+        redrawHeatmap = () => heatmap(container, data, onGene, limit);
         const types = data.reference_cell_types;
-        const genes = data.genes;
+        const genes = data.genes.slice(0, limit);
         const own = types.indexOf(data.cell_type);
         const W = 520, labelW = 92, top = 92, rowH = 16, GAP = 2;
         const colW = (W - labelW) / types.length;
@@ -446,6 +457,14 @@ export function mountExplorer(root, options) {
 
     function truncate(s, n) {
         return s.length > n ? s.slice(0, n - 1) + "…" : s;
+    }
+
+    /** Fill {cell} and {gene} in the [data-fill] titles and descriptions of a panel. */
+    function fill(scope, values) {
+        scope.querySelectorAll("[data-fill]").forEach((node) => {
+            node.dataset.template ??= node.textContent;
+            node.textContent = node.dataset.template.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
+        });
     }
 
     function text(scope, selector, value) {

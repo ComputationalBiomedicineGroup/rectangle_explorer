@@ -3,6 +3,15 @@
 The version is in `package.json` and the page footer (`public/index.html`); a test checks they
 match and that this file has an entry for it. The deployed page also shows the commit.
 
+## 0.3.0 – 2026-12-11
+
+- Calmer page: every plot has a title saying what it answers and a short line on how to read
+  it, with more space between plots.
+- One UMAP with a “Colour by” switch (cell type or gene) instead of two near-identical ones;
+  choosing a gene switches it to the gene.
+- The marker heatmap shows the top 20 genes (all on request); the marker table is behind
+  “Show the marker genes as a table”.
+
 ## 0.2.2 – 2026-12-11
 
 - After a deploy, browsers load the new stylesheets and scripts at once instead of mixing

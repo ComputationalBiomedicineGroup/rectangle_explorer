@@ -62,8 +62,6 @@
 .table-toggle .table-wrap { margin-top: 12px; }
 
 /* Single-cell views */
-.sc-block { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
-.sc-title { font-size: 1rem; font-weight: 600; margin: 0 0 12px; }
 .umap-plot canvas { display: block; width: 100%; height: auto; border-radius: 6px; }
 .figure-plot .gene-label { font-family: var(--font-mono); font-size: 10px; fill: var(--muted); cursor: pointer; }
 .figure-plot .gene-label:hover { fill: var(--ink); }
@@ -81,3 +79,27 @@
 @media (max-width: 900px) {
     .charts-grid, .info-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }
 }
+
+/* UMAP colour switch */
+.umap-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.umap-switch-label { font-size: .8rem; color: var(--muted); margin-right: 4px; }
+.seg { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); font: inherit; font-size: .85rem; cursor: pointer; }
+.seg:hover:not(:disabled) { color: var(--ink); }
+.seg[aria-pressed="true"] { color: var(--ink); border-color: var(--violet); background: var(--band); }
+.seg:disabled { opacity: .45; cursor: not-allowed; }
+.seg .swatch { width: 9px; height: 9px; border-radius: 2px; }
+
+/* Figure titles, descriptions and spacing: each plot says what it answers and how to read it */
+.fig-title { font-size: 1rem; font-weight: 600; color: var(--ink); margin: 0 0 6px; }
+.fig-title-lg { font-size: 1.1rem; }
+.fig-desc { font-size: .88rem; line-height: 1.55; color: var(--muted); margin: 0 0 18px; max-width: 62ch; }
+.explore-panel .fig-block { margin-top: 44px; padding-top: 36px; border-top: 1px solid var(--line); }
+.explore-panel .explore-facts + .explore-status + .fig-block,
+.explore-panel .explore-facts + .explore-status + .figure.fig-block { margin-top: 28px; }
+.explore-panel .fig-block .figure { margin-top: 0; }
+.explore-panel .table-toggle { margin-top: 20px; }
+.explore-panel .table-toggle .table-wrap { margin-top: 12px; }
+.explore-grid { gap: 72px; }
+.heatmap-more { margin-top: 10px; font-size: .85rem; }
+.fig-block .compare-field { margin-top: 0; margin-bottom: 8px; }
+.charts-grid .figure-exports, .explore .figure-exports { margin-top: 6px; }
