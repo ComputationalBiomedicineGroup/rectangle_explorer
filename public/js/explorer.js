@@ -8,13 +8,18 @@
      [data-export="…"] buttons for CSV downloads.
 
    Charts are plain SVG. Colours:
-   - heatmap: one blue ramp (--ramp), low values close to the surface, per theme;
+   - heatmap: one blue ramp (--ramp), low values close to the surface, per theme; relative to each
+     gene's highest cell type (markers) or on one log CPM scale (genes linked to the unknown content);
    - scatter and bars: series slot 1 (one series, so no legend box; the title names it).
    All text from the data goes in with textContent. */
 import { addFigureExports, downloadCSV, slug } from "./exports.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const HEATMAP_ROWS = 20;  // marker genes shown before "Show all"
+const FEW_UNKNOWN_SAMPLES = 5;
+const MANY_DOTS = 600;  // above this many samples, scatter dots are smaller and found by proximity
+const MANY_BARS = 120;  // above this many samples, the unknown share is drawn sorted, without sample labels
+const ABSOLUTE_MAX = 1000;  // CPM at the dark end of the log scale for the genes linked to the unknown content  // below this many samples with unknown content, say the correlations rest on few samples
 // Sequential blue from --ramp in base.css (per theme): low values recede toward the surface.
 let RAMP = readRamp();
 let redrawHeatmap = null;
@@ -24,7 +29,7 @@ document.addEventListener("themechange", () => {
 });
 
 /** options: { fractions: {samples, cell_types, values}, explore(view, name), hasBulk, noBulkMessage, fileStem,
-    onCellType(panel, name, result, showGene), onUnknown(), onGene(panel, gene, isCurrent, auto) } (the last three optional;
+    onCellType(panel, name, result, showGene), onUnknown(panel, result, showGene), onGene(panel, gene, isCurrent, auto) } (the last three optional;
     auto: the explorer chose the gene itself, e.g. the first marker of a cell type) */
 export function mountExplorer(root, options) {
     const fractions = options.fractions;
@@ -84,7 +89,10 @@ export function mountExplorer(root, options) {
         const more = panel.querySelector("[data-heatmap-more]");
         let showAll = false;
         const drawHeatmap = () => {
-            heatmap(panel.querySelector('[data-chart="heatmap"]'), result, (gene) => showGene(gene, name), showAll ? Infinity : HEATMAP_ROWS);
+            heatmap(panel.querySelector('[data-chart="heatmap"]'), {
+                types: result.reference_cell_types, genes: result.genes, selected: name,
+                label: `Reference expression of ${name} marker genes across cell types`,
+            }, (gene) => showGene(gene, name), showAll ? Infinity : HEATMAP_ROWS);
             more.hidden = result.genes.length <= HEATMAP_ROWS;
             more.textContent = showAll ? `Show the top ${HEATMAP_ROWS} only` : `Show all ${result.genes.length} marker genes`;
         };
@@ -126,14 +134,52 @@ export function mountExplorer(root, options) {
         } catch (err) {
             return setStatus(panel, err.message);
         }
+        if (current.cellType !== "Unknown") return;
         data.unknown = result;
         setStatus(panel, "");
-        if (options.onUnknown) options.onUnknown();
+
+        // How much of each sample is unknown
+        const share = fractionsOf("Unknown");
+        const withUnknown = share.filter((v) => v > 0.0005).length;
+        const top = share.reduce((best, v, i) => (v > share[best] ? i : best), 0);
+        text(panel, "[data-facts]", [
+            `Mean ${pct(mean(share))} of a sample`,
+            `highest ${pct(share[top])} (${fractions.samples[top]})`,
+            `${withUnknown} of ${share.length} samples have any`,
+        ].join(" · "));
+        const shareFigure = panel.querySelector("[data-unknown-share]");
+        sampleBars(shareFigure.querySelector('[data-chart="unknown-share"]'), fractions.samples, share, "Unknown content");
+        text(shareFigure, "figcaption", withUnknown < FEW_UNKNOWN_SAMPLES
+            ? `Only ${withUnknown} sample${withUnknown === 1 ? " has" : "s have"} unknown content, so the genes linked to it below rest on few samples. Check each gene's leftover before reading much into it.`
+            : "");
+
+        // Do the reference cell types express the linked genes?
+        const refFigure = panel.querySelector("[data-unknown-reference]");
+        const withRef = result.genes.filter((g) => g.cpm);
+        refFigure.hidden = !withRef.length || !result.reference_cell_types.length;
+        if (!refFigure.hidden) {
+            const more = refFigure.querySelector("[data-heatmap-more]");
+            let showAll = false;
+            const draw = () => {
+                heatmap(refFigure.querySelector('[data-chart="unknown-heatmap"]'), {
+                    types: result.reference_cell_types, genes: withRef, absolute: true,
+                    label: "Reference expression of the genes linked to the unknown content",
+                }, (gene) => showGene(gene, "Unknown"), showAll ? Infinity : HEATMAP_ROWS);
+                more.hidden = withRef.length <= HEATMAP_ROWS;
+                more.textContent = showAll ? `Show the top ${HEATMAP_ROWS} only` : `Show all ${withRef.length} genes`;
+            };
+            more.onclick = () => { showAll = !showAll; draw(); };
+            draw();
+        }
+
         geneTable(panel.querySelector("[data-table]"), result.genes, [
             { label: "Gene", value: (g) => g.gene, gene: true },
             { label: "r with reconstruction error", value: (g) => fmt(g.corr_err, 2), num: true, title: "Correlation across samples between the unknown content and the gene's bulk minus reconstructed expression" },
             { label: "r with expression", value: (g) => fmt(g.corr_expr, 2), num: true, title: "Correlation across samples between the unknown content and the gene's bulk expression" },
+            ...(result.has_residuals ? [{ label: "Mean leftover", value: (g) => fmtCpm(g.mean_residual), num: true, title: "Mean across samples of the bulk minus the reconstructed expression (bulk units)" }] : []),
+            ...(withRef.length ? [{ label: "Highest in reference", value: (g) => highestType(g, result.reference_cell_types), title: "Reference cell type with the highest average expression (pseudo-bulk CPM)" }] : []),
         ], (gene) => showGene(gene, "Unknown"));
+        if (options.onUnknown) options.onUnknown(panel, result, (gene) => showGene(gene, "Unknown"));
         if (result.genes[0]) showGene(result.genes[0].gene, "Unknown", true);
     }
 
@@ -181,6 +227,20 @@ export function mountExplorer(root, options) {
             text(bulkMissing, "p", options.hasBulk
                 ? `${result.gene} is not in the bulk expression.`
                 : options.noBulkMessage);
+        }
+
+        // The leftover against the unknown content, when comparing with it (rectanglepy's own data).
+        const residualFigure = panel.querySelector("[data-residual]");
+        residualFigure.hidden = !(result.residual && versus === "Unknown");
+        if (!residualFigure.hidden) {
+            const x = fractionsOf("Unknown");
+            scatter(residualFigure.querySelector('[data-chart="residual"]'), {
+                x, y: result.residual, xLabel: "Unknown content", yLabel: `${result.gene} bulk − reconstructed`, zero: true,
+            });
+            const r = pearson(x, result.residual);
+            text(residualFigure, "figcaption",
+                "Leftover in the units of the bulk you deconvolved (bulk minus the bulk reconstructed from the known cell types)." +
+                (r === null ? "" : ` Pearson r = ${r.toFixed(2)}.`));
         }
 
         const refFigure = panel.querySelector("[data-reference]");
@@ -294,18 +354,20 @@ export function mountExplorer(root, options) {
         tip.classList.add("is-visible");
     }
 
+    /** data: { types, genes: [{gene, cpm}], selected (a column to highlight, optional), label,
+        absolute (one log scale from 0 to ABSOLUTE_MAX CPM for all genes instead of each gene's highest) } */
     function heatmap(container, data, onGene, limit = Infinity) {
         redrawHeatmap = () => heatmap(container, data, onGene, limit);
-        const types = data.reference_cell_types;
+        const types = data.types;
         const genes = data.genes.slice(0, limit);
-        const own = types.indexOf(data.cell_type);
+        const own = data.selected ? types.indexOf(data.selected) : -1;
         const W = 520, labelW = 92, top = 92, rowH = 16, GAP = 2;
         const colW = (W - labelW) / types.length;
         const H = top + Math.max(1, genes.length) * rowH + 4;
-        const { svg, tip } = frame(container, W, H, `Reference expression of ${data.cell_type} marker genes across cell types`);
+        const { svg, tip } = frame(container, W, H, data.label);
 
         // The selected cell type's column sits on a faint band; its label is in the ink colour.
-        el("rect", { x: labelW + own * colW, y: top - 4, width: colW, height: H - top + 4, fill: "var(--band)", rx: 3 }, svg);
+        if (own >= 0) el("rect", { x: labelW + own * colW, y: top - 4, width: colW, height: H - top + 4, fill: "var(--band)", rx: 3 }, svg);
         const axis = el("g", { class: "axis" }, svg);
         types.forEach((t, j) => {
             const x = labelW + j * colW + colW / 2;
@@ -323,14 +385,14 @@ export function mountExplorer(root, options) {
             name.addEventListener("click", () => onGene(g.gene));
             g.cpm.forEach((v, j) => {
                 const rel = max > 0 && Number.isFinite(v) ? v / max : 0;
+                const level = data.absolute ? absoluteLevel(v) : rel;
                 const cell = el("rect", {
                     x: labelW + j * colW + GAP / 2, y: y + GAP / 2, width: colW - GAP, height: rowH - GAP, rx: 2,
-                    fill: rampColor(rel), class: "cell",
+                    fill: rampColor(level), class: "cell",
                 }, cells);
-                cell.addEventListener("pointermove", (e) => showTip(container, tip, e, g.gene, [
-                    [types[j], `${fmtCpm(v)} CPM`],
-                    ["of the gene's highest", `${Math.round(rel * 100)}%`],
-                ]));
+                cell.addEventListener("pointermove", (e) => showTip(container, tip, e, g.gene, data.absolute
+                    ? [[types[j], `${fmtCpm(v)} CPM`]]
+                    : [[types[j], `${fmtCpm(v)} CPM`], ["of the gene's highest", `${Math.round(rel * 100)}%`]]));
                 cell.addEventListener("click", () => onGene(g.gene));
             });
         });
@@ -340,13 +402,14 @@ export function mountExplorer(root, options) {
         if (legend) legend.style.background = `linear-gradient(90deg, ${RAMP.join(", ")})`;
     }
 
-    function scatter(container, { x, y, raw, xLabel, yLabel }) {
+    function scatter(container, { x, y, raw, xLabel, yLabel, zero = false }) {
         const W = 520, H = 280, m = { top: 10, right: 12, bottom: 40, left: 52 };
         const iw = W - m.left - m.right, ih = H - m.top - m.bottom;
         const { svg, tip } = frame(container, W, H, `${yLabel} against ${xLabel}, one dot per sample`);
         const finite = (a) => a.filter(Number.isFinite);
         const xs = niceScale(0, Math.max(0.01, ...finite(x)));
         const yv = finite(y);
+        if (zero) yv.push(0);  // keep the zero line in view: above it the bulk has more than reconstructed
         // Not anchored at zero: dots encode position, not length.
         const pad = (Math.max(...yv) - Math.min(...yv)) * 0.08 || 0.5;
         const ys = niceScale(Math.min(...yv) - pad, Math.max(...yv) + pad);
@@ -355,7 +418,7 @@ export function mountExplorer(root, options) {
 
         const axis = el("g", { class: "axis" }, svg);
         ys.ticks.forEach((v) => {
-            el("line", { class: v === ys.min ? "baseline" : "gridline", x1: m.left, x2: W - m.right, y1: sy(v), y2: sy(v) }, axis);
+            el("line", { class: v === ys.min || (zero && v === 0) ? "baseline" : "gridline", x1: m.left, x2: W - m.right, y1: sy(v), y2: sy(v) }, axis);
             el("text", { x: m.left - 8, y: sy(v) + 3.5, "text-anchor": "end" }, axis).textContent = fmtTick(v);
         });
         xs.ticks.forEach((v) => {
@@ -365,6 +428,37 @@ export function mountExplorer(root, options) {
         el("text", { x: 12, y: m.top + ih / 2, "text-anchor": "middle", class: "axis-title", transform: `rotate(-90 12 ${m.top + ih / 2})` }, axis).textContent = yLabel;
 
         const dots = el("g", {}, svg);
+        const tipRows = (i) => {
+            const rows = [[xLabel, (x[i] * 100).toFixed(1) + "%"], [yLabel, fmt(y[i], 2)]];
+            if (raw) rows.push(["expression", fmtCpm(raw[i])]);
+            return rows;
+        };
+        if (fractions.samples.length > MANY_DOTS) {
+            // Many samples: small translucent dots, and the tooltip for the nearest one.
+            const pts = [];
+            fractions.samples.forEach((_, i) => {
+                if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) return;
+                pts.push([sx(x[i]), sy(y[i]), i]);
+                el("circle", { cx: sx(x[i]), cy: sy(y[i]), r: 2, fill: "var(--series-1)", class: "dot-many" }, dots);
+            });
+            const ring = el("circle", { r: 5, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, visibility: "hidden" }, svg);
+            const overlay = el("rect", { x: m.left, y: m.top, width: iw, height: ih, fill: "transparent" }, svg);
+            overlay.addEventListener("pointermove", (e) => {
+                const p = svg.createSVGPoint();
+                p.x = e.clientX; p.y = e.clientY;
+                const at = p.matrixTransform(svg.getScreenCTM().inverse());
+                let best = null, bestD = 144;  // within 12 units
+                for (const pt of pts) {
+                    const d = (pt[0] - at.x) ** 2 + (pt[1] - at.y) ** 2;
+                    if (d < bestD) { bestD = d; best = pt; }
+                }
+                if (!best) { ring.setAttribute("visibility", "hidden"); tip.classList.remove("is-visible"); return; }
+                ring.setAttribute("cx", best[0]); ring.setAttribute("cy", best[1]); ring.setAttribute("visibility", "visible");
+                showTip(container, tip, e, fractions.samples[best[2]], tipRows(best[2]));
+            });
+            overlay.addEventListener("pointerleave", () => { ring.setAttribute("visibility", "hidden"); tip.classList.remove("is-visible"); });
+            return;
+        }
         fractions.samples.forEach((sample, i) => {
             if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) return;
             const g = el("g", { class: "dot" }, dots);
@@ -373,9 +467,7 @@ export function mountExplorer(root, options) {
             hit.addEventListener("pointermove", (e) => {
                 dots.classList.add("is-hovering");
                 g.classList.add("is-active");
-                const rows = [[xLabel, (x[i] * 100).toFixed(1) + "%"], [yLabel, fmt(y[i], 2)]];
-                if (raw) rows.push(["expression", fmtCpm(raw[i])]);
-                showTip(container, tip, e, sample, rows);
+                showTip(container, tip, e, sample, tipRows(i));
             });
             hit.addEventListener("pointerleave", () => {
                 dots.classList.remove("is-hovering");
@@ -414,7 +506,87 @@ export function mountExplorer(root, options) {
         svg.addEventListener("pointerleave", () => tip.classList.remove("is-visible"));
     }
 
+    /** One column per sample (a share, 0–1), in the order of the fraction chart; with many
+        samples, sorted from highest to lowest, without sample labels. */
+    function sampleBars(container, samples, values, label) {
+        if (samples.length > MANY_BARS) {
+            const order = samples.map((_, i) => i).sort((a, b) => (values[b] || 0) - (values[a] || 0));
+            samples = order.map((i) => samples[i]);
+            values = order.map((i) => values[i]);
+        }
+        const many = samples.length > MANY_BARS;
+        const W = 520, H = many ? 180 : 210, m = { top: 10, right: 0, bottom: many ? 22 : 46, left: 40 };
+        const iw = W - m.left - m.right, ih = H - m.top - m.bottom;
+        const { svg, tip } = frame(container, W, H, `${label} per sample`);
+        const ys = niceScale(0, Math.max(0.01, ...values.filter(Number.isFinite)), 4);
+        const sy = (v) => m.top + ih - (v / ys.max) * ih;
+        const band = iw / samples.length;
+        const barW = many ? band : Math.max(1, Math.min(22, band * 0.6));
+        const axis = el("g", { class: "axis" }, svg);
+        ys.ticks.forEach((v) => {
+            el("line", { class: v === 0 ? "baseline" : "gridline", x1: m.left, x2: W - m.right, y1: sy(v), y2: sy(v) }, axis);
+            el("text", { x: m.left - 8, y: sy(v) + 3.5, "text-anchor": "end" }, axis).textContent = pctTick(v, ys.max);
+        });
+        const every = Math.max(1, Math.ceil((samples.length * 16) / iw));  // rotated labels need ~16 px each
+        const bars = el("g", {}, svg);
+        samples.forEach((s, i) => {
+            const v = Number.isFinite(values[i]) ? values[i] : 0;
+            const cx = m.left + band * i + band / 2;
+            const h = Math.max(0, sy(0) - sy(v));
+            if (h > 0 && many) {
+                el("rect", { x: cx - barW / 2, y: sy(v), width: barW + 0.3, height: h, fill: "var(--series-1)" }, bars);
+            } else if (h > 0) {
+                const r = Math.min(4, h, barW / 2), x0 = cx - barW / 2, y0 = sy(v);
+                el("path", { d: `M${x0},${y0 + h}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + barW - r}Q${x0 + barW},${y0} ${x0 + barW},${y0 + r}V${y0 + h}Z`, fill: "var(--series-1)", class: "bar" }, bars);
+            }
+            if (!many && i % every === 0) {
+                const t = el("text", { x: cx, y: H - m.bottom + 14, "text-anchor": "end", transform: `rotate(-35 ${cx} ${H - m.bottom + 14})` }, axis);
+                t.textContent = truncate(s, 14);
+            }
+            if (many) return;
+            const hit = el("rect", { x: m.left + band * i, y: m.top, width: band, height: ih, fill: "transparent" }, svg);
+            hit.addEventListener("pointermove", (e) => showTip(container, tip, e, s, [[label, pct(values[i])]]));
+        });
+        if (many) {
+            el("text", { x: m.left + iw / 2, y: H - 4, "text-anchor": "middle", class: "axis-title" }, axis).textContent =
+                `${samples.length.toLocaleString("en")} samples, highest first`;
+            const overlay = el("rect", { x: m.left, y: m.top, width: iw, height: ih, fill: "transparent" }, svg);
+            overlay.addEventListener("pointermove", (e) => {
+                const box = overlay.getBoundingClientRect();
+                const i = Math.max(0, Math.min(samples.length - 1, Math.floor(((e.clientX - box.left) / box.width) * samples.length)));
+                showTip(container, tip, e, samples[i], [[label, pct(values[i])], ["rank", `${i + 1} of ${samples.length.toLocaleString("en")}`]]);
+            });
+        }
+        svg.addEventListener("pointerleave", () => tip.classList.remove("is-visible"));
+    }
+
     // Helpers ----------------------------------------------------------------
+
+    /** Position on the ramp for one log scale shared by all genes: 0 CPM → 0, ABSOLUTE_MAX CPM or more → 1. */
+    function absoluteLevel(v) {
+        return Number.isFinite(v) && v > 0 ? Math.min(1, Math.log10(v + 1) / Math.log10(ABSOLUTE_MAX + 1)) : 0;
+    }
+
+    function highestType(g, types) {
+        if (!g.cpm) return "–";
+        let best = -1;
+        g.cpm.forEach((v, j) => { if (Number.isFinite(v) && (best < 0 || v > g.cpm[best])) best = j; });
+        return best < 0 ? "–" : `${types[best]} (${fmtCpm(g.cpm[best])})`;
+    }
+
+    function mean(values) {
+        const ok = values.filter(Number.isFinite);
+        return ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : NaN;
+    }
+
+    function pct(v) {
+        if (!Number.isFinite(v)) return "–";
+        return v > 0 && v < 0.001 ? "<0.1%" : (v * 100).toFixed(1) + "%";
+    }
+
+    function pctTick(v, max) {
+        return (v * 100).toFixed(max < 0.05 ? 1 : 0) + "%";
+    }
 
     function rampColor(t) {
         const p = Math.min(1, Math.max(0, t)) * (RAMP.length - 1);
@@ -492,16 +664,19 @@ export function mountExplorer(root, options) {
         "unknown": () => {
             const d = data.unknown;
             if (!d) return;
-            downloadCSV(`${stem}_unknown_content_genes.csv`, ["gene", "r_with_reconstruction_error", "r_with_expression"],
-                d.genes.map((g) => [g.gene, g.corr_err, g.corr_expr]));
+            const types = d.reference_cell_types;
+            downloadCSV(`${stem}_unknown_content_genes.csv`,
+                ["gene", "r_with_reconstruction_error", "r_with_expression", ...(d.has_residuals ? ["mean_leftover"] : []), ...types.map((t) => `cpm_${t}`)],
+                d.genes.map((g) => [g.gene, g.corr_err, g.corr_expr, ...(d.has_residuals ? [g.mean_residual] : []), ...types.map((_, j) => (g.cpm ? g.cpm[j] : null))]));
         },
         "gene": () => {
             const d = data.gene;
             if (!d) return;
             const header = ["sample", ...fractions.cell_types.map((t) => `fraction_${t}`)];
             if (d.bulk) header.push(`${d.gene}_expression`, `${d.gene}_log2_expression_plus_1`);
+            if (d.residual) header.push(`${d.gene}_bulk_minus_reconstructed`);
             downloadCSV(`${stem}_${slug(d.gene)}_samples.csv`, header,
-                fractions.samples.map((s, i) => [s, ...fractions.values[i], ...(d.bulk ? [d.bulk[i], d.bulk_log2[i]] : [])]));
+                fractions.samples.map((s, i) => [s, ...fractions.values[i], ...(d.bulk ? [d.bulk[i], d.bulk_log2[i]] : []), ...(d.residual ? [d.residual[i]] : [])]));
         },
     };
     root.querySelectorAll("[data-export]").forEach((b) => b.addEventListener("click", () => exporters[b.dataset.export]()));
@@ -511,6 +686,9 @@ export function mountExplorer(root, options) {
         score: () => `${stem}_${slug(current.cellType)}_marker_score`,
         bulk: () => `${stem}_${slug(current.gene)}_vs_${slug(compareSelect.value)}`,
         reference: () => `${stem}_${slug(current.gene)}_reference`,
+        residual: () => `${stem}_${slug(current.gene)}_leftover_vs_unknown`,
+        "unknown-share": () => `${stem}_unknown_content`,
+        "unknown-heatmap": () => `${stem}_unknown_genes_reference`,
     };
     Object.entries(figureName).forEach(([chart, name]) => {
         const fig = root.querySelector(`[data-chart="${chart}"]`).closest("figure");
@@ -520,6 +698,14 @@ export function mountExplorer(root, options) {
     // Start with the first cell type.
     const first = tabs.find((t) => t.dataset.cellType);
     if (first) showCellType(first.dataset.cellType);
+
+    return {
+        /** Show a gene (e.g. clicked in the signature overview) and bring its panel into view. */
+        showGene: (gene) => {
+            showGene(gene, null);
+            panels.gene.scrollIntoView({ behavior: "smooth", block: "start" });
+        },
+    };
 }
 
 function readRamp() {

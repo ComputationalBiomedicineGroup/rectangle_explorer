@@ -9,111 +9,123 @@
    BulkError with a message that can be shown as is. */
 
 export const MAX_GENES = 100_000;
+// Values kept in memory (as 32-bit floats, so 4 bytes each). Above this, only the genes the
+// explorer needs up front are kept (the `wanted` option); others are read again on lookup.
+export const MAX_KEPT_VALUES = 30_000_000;
 const DELIMITERS = ["\t", ",", ";"];
 
 export class BulkError extends Error {}
 
-/** Parse a bulk table from its bytes for the given samples. */
-export async function readBulk(bytes, filename, samples) {
-    const text = await decode(bytes);
-    const lines = splitLines(text);
-    const firstIndex = lines.findIndex((l) => l.trim());
-    if (firstIndex < 0) throw new BulkError("The file is empty.");
-    const first = lines[firstIndex];
+/** Parse a bulk table from its bytes for the given samples (small files, tests). */
+export async function readBulk(bytes, filename, samples, options = {}) {
+    const bulk = await readBulkFile(new Blob([bytes]), filename, samples, options);
+    return { ...bulk, size: bytes.length };
+}
+
+/** Parse a bulk table from a File or Blob, reading it as a stream: the whole text is never
+    held in memory, so tables of several GB (e.g. TCGA) work.
+
+    options.wanted: genes to keep in any case (a Set). If keeping every gene would exceed
+    `budget` values, only these are kept and the result has `partial: true`; readBulkGene reads
+    any other gene from the file again. Without `wanted`, every gene is kept.
+    options.onProgress(fraction): progress through the (compressed) file. */
+export async function readBulkFile(blob, filename, samples, { wanted = null, budget = MAX_KEPT_VALUES, onProgress = null } = {}) {
+    const reader = lines(await textStream(blob, onProgress));
+    const { line: first, number: firstNumber } = await firstLine(reader);
     const delimiter = DELIMITERS.reduce((best, d) => (count(first, d) > count(first, best) ? d : best));
     if (!count(first, delimiter)) throw new BulkError("Could not find columns. Please use a comma- or tab-separated table.");
 
     const header = parseRow(first, delimiter);
     const columns = header.slice(1).map((c) => c.trim());
-    const body = lines.slice(firstIndex + 1);
     const columnSet = new Set(columns);
-    const wanted = new Set(samples);
+    const layout = { delimiter, columns, orientation: null };
     let result;
     if (samples.every((s) => columnSet.has(s))) {
-        result = genesBySamples(body, delimiter, columns, samples, firstIndex + 2);
+        layout.orientation = "genes";
+        result = await genesBySamples(reader, layout, samples, firstNumber + 1, wanted, budget);
     } else if (samples.some((s) => columnSet.has(s))) {
         missing(samples.filter((s) => !columnSet.has(s)));
     } else {
-        result = samplesByGenes(body, delimiter, columns, samples, wanted, firstIndex + 2);
+        layout.orientation = "samples";
+        result = await samplesByGenes(reader, layout, samples, firstNumber + 1, wanted, budget);
     }
-    return { filename, size: bytes.length, ...result };
+    if (onProgress) onProgress(1);
+    return { filename, size: blob.size, layout, ...result };
 }
 
-async function decode(bytes) {
-    let data = bytes;
-    if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-        if (typeof DecompressionStream === "undefined") {
-            throw new BulkError("This browser can't read .gz files. Please unpack the table first.");
+/** Read one gene from the file again (for a table kept only in part). Returns its values in
+    the order of `samples`, or null if the table has no such gene. */
+export async function readBulkGene(blob, samples, gene, layout) {
+    const reader = lines(await textStream(blob, null));
+    await firstLine(reader);
+    const { delimiter, columns } = layout;
+    if (layout.orientation === "genes") {
+        const index = samples.map((s) => columns.indexOf(s) + 1);
+        for await (const { line } of reader) {
+            if (!line.trim() || firstField(line, delimiter) !== gene) continue;
+            return numbers(index.map((i) => parseRow(line, delimiter)[i]), `gene “${gene.slice(0, 50)}”`);
         }
-        try {
-            const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-            data = new Uint8Array(await new Response(stream).arrayBuffer());
-        } catch (err) {
-            throw new BulkError("The file could not be read. Please use a CSV or TSV table (optionally .gz).");
-        }
+        return null;
     }
-    try {
-        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(data);
-    } catch (err) {
-        throw new BulkError("The file is not UTF-8 text. Please use a CSV or TSV table.");
+    const col = columns.indexOf(gene);
+    if (col < 0) return null;
+    const position = new Map(samples.map((s, j) => [s, j]));
+    const out = new Float64Array(samples.length).fill(NaN);
+    for await (const { line } of reader) {
+        if (!line.trim()) continue;
+        const j = position.get(firstField(line, delimiter));
+        if (j === undefined) continue;
+        out[j] = numbers([parseRow(line, delimiter)[col + 1] ?? ""], `sample “${samples[j].slice(0, 50)}”`)[0];
     }
+    return out;
 }
 
-function genesBySamples(lines, delimiter, columns, samples, firstLine) {
+async function genesBySamples(reader, layout, samples, firstNumber, wanted, budget) {
+    const { delimiter, columns } = layout;
     if (new Set(columns).size !== columns.length) throw new BulkError("The header has duplicate sample names.");
     const width = columns.length + 1;
     const index = samples.map((s) => columns.indexOf(s) + 1);
-    const genes = [];
-    const seen = new Set();
-    let duplicates = 0;
-    const chunks = [];
-    lines.forEach((line, k) => {
-        if (!line.trim()) return;
-        const row = parseRow(line, delimiter);
-        if (row.length !== width) throw new BulkError(`Line ${firstLine + k} has ${row.length} columns, but the header has ${width}.`);
-        const gene = row[0].trim();
-        if (!gene) return;
+    const genes = [], rows = [], seen = new Set();
+    let duplicates = 0, partial = false, keptOther = 0;
+    for await (const { line, number } of reader) {
+        if (!line.trim()) continue;
+        const gene = firstField(line, delimiter);
+        if (!gene) continue;
         if (seen.has(gene)) {
             duplicates += 1;
-            return;
+            continue;
         }
         seen.add(gene);
-        if (genes.length >= MAX_GENES) throw new BulkError(`Too many genes (max ${MAX_GENES.toLocaleString("en")}).`);
+        if (seen.size > MAX_GENES) throw new BulkError(`Too many genes (max ${MAX_GENES.toLocaleString("en")}).`);
+        const must = !wanted || wanted.has(gene);
+        // Rows that won't be kept are only checked for their number of columns.
+        if (!must && partial) {
+            if (count(line, delimiter) + 1 !== width && line.indexOf('"') < 0) columnError(number, count(line, delimiter) + 1, width);
+            continue;
+        }
+        const row = parseRow(line, delimiter);
+        if (row.length !== width) columnError(number, row.length, width);
         genes.push(gene);
-        chunks.push(numbers(index.map((i) => row[i]), `gene “${gene.slice(0, 50)}”`));
-    });
-    if (!genes.length) throw new BulkError("The table has no genes.");
+        rows.push(Float32Array.from(numbers(index.map((i) => row[i]), `gene “${gene.slice(0, 50)}”`)));
+        if (!must) keptOther += 1;
+        if (wanted && !partial && genes.length * samples.length > budget) {
+            // Too large to keep: from here on only the wanted genes, and drop the others kept so far.
+            partial = true;
+            for (let k = genes.length - 1; k >= 0 && keptOther; k--) {
+                if (!wanted.has(genes[k])) { genes.splice(k, 1); rows.splice(k, 1); keptOther -= 1; }
+            }
+        }
+    }
+    if (!seen.size) throw new BulkError("The table has no genes.");
     const values = new Float32Array(genes.length * samples.length);
-    chunks.forEach((row, g) => values.set(row, g * samples.length));
-    return { genes, values, duplicates };
+    rows.forEach((row, g) => values.set(row, g * samples.length));
+    return { genes, values, duplicates, partial, geneCount: seen.size };
 }
 
-function samplesByGenes(lines, delimiter, columns, samples, wanted, firstLine) {
-    const found = new Map();
-    lines.forEach((line, k) => {
-        if (!line.trim()) return;
-        // Only rows of wanted samples are parsed in full.
-        const cut = line.indexOf(delimiter);
-        const name = parseRow(cut < 0 ? line : line.slice(0, cut), delimiter)[0].trim();
-        if (!wanted.has(name)) return;
-        if (found.has(name)) throw new BulkError(`Sample “${name.slice(0, 50)}” appears twice.`);
-        const row = parseRow(line, delimiter);
-        if (row.length !== columns.length + 1) {
-            throw new BulkError(`Line ${firstLine + k} has ${row.length} columns, but the header has ${columns.length + 1}.`);
-        }
-        found.set(name, numbers(row.slice(1), `sample “${name.slice(0, 50)}”`));
-    });
-    const absent = samples.filter((s) => !found.has(s));
-    if (absent.length === samples.length) {
-        throw new BulkError(
-            "None of the result's samples were found, neither as column names nor in the first column. " +
-            `Expected sample names like “${samples[0].slice(0, 50)}”.`);
-    }
-    if (absent.length) missing(absent);
+async function samplesByGenes(reader, layout, samples, firstNumber, wanted, budget) {
+    const { delimiter, columns } = layout;
     if (columns.length > MAX_GENES) throw new BulkError(`Too many genes (max ${MAX_GENES.toLocaleString("en")}).`);
-
-    const keep = [];
-    const seen = new Set();
+    const keepAll = [], seen = new Set();
     let duplicates = 0;
     columns.forEach((gene, i) => {
         if (!gene) return;
@@ -122,16 +134,122 @@ function samplesByGenes(lines, delimiter, columns, samples, wanted, firstLine) {
             return;
         }
         seen.add(gene);
-        keep.push(i);
+        keepAll.push(i);
     });
-    if (!keep.length) throw new BulkError("The table has no genes.");
+    if (!keepAll.length) throw new BulkError("The table has no genes.");
+    const partial = Boolean(wanted) && keepAll.length * samples.length > budget;
+    const keep = partial ? keepAll.filter((i) => wanted.has(columns[i])) : keepAll;
+
+    const position = new Map(samples.map((s, j) => [s, j]));
     const n = samples.length;
     const values = new Float32Array(keep.length * n);
-    samples.forEach((s, j) => {
-        const row = found.get(s);
-        keep.forEach((i, g) => { values[g * n + j] = row[i]; });
-    });
-    return { genes: keep.map((i) => columns[i]), values, duplicates };
+    const found = new Set();
+    for await (const { line, number } of reader) {
+        if (!line.trim()) continue;
+        // Only rows of wanted samples are parsed in full.
+        const name = firstField(line, delimiter);
+        const j = position.get(name);
+        if (j === undefined) continue;
+        if (found.has(name)) throw new BulkError(`Sample “${name.slice(0, 50)}” appears twice.`);
+        found.add(name);
+        const row = parseRow(line, delimiter);
+        if (row.length !== columns.length + 1) columnError(number, row.length, columns.length + 1);
+        const parsed = numbers(keep.map((i) => row[i + 1]), `sample “${name.slice(0, 50)}”`);
+        parsed.forEach((v, g) => { values[g * n + j] = v; });
+    }
+    const absent = samples.filter((s) => !found.has(s));
+    if (absent.length === samples.length) {
+        throw new BulkError(
+            "None of the result's samples were found, neither as column names nor in the first column. " +
+            `Expected sample names like “${samples[0].slice(0, 50)}”.`);
+    }
+    if (absent.length) missing(absent);
+    return { genes: keep.map((i) => columns[i]), values, duplicates, partial, geneCount: keepAll.length };
+}
+
+function columnError(number, got, width) {
+    throw new BulkError(`Line ${number} has ${got} columns, but the header has ${width}.`);
+}
+
+// Streaming --------------------------------------------------------------------------------
+
+/** The file as a stream of text: gunzipped if needed, decoded as UTF-8 (strictly). */
+async function textStream(blob, onProgress) {
+    const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+    let stream = blob.stream();
+    if (onProgress) {
+        let read = 0;
+        const total = blob.size || 1;
+        stream = stream.pipeThrough(new TransformStream({
+            transform(chunk, controller) {
+                read += chunk.byteLength;
+                onProgress(Math.min(1, read / total));
+                controller.enqueue(chunk);
+            },
+        }));
+    }
+    if (head[0] === 0x1f && head[1] === 0x8b) {
+        if (typeof DecompressionStream === "undefined") throw new BulkError("This browser can't read .gz files. Please unpack the table first.");
+        stream = stream.pipeThrough(new DecompressionStream("gzip"));
+    }
+    return stream.pipeThrough(new TextDecoderStream("utf-8", { fatal: true }));
+}
+
+/** Lines of a text stream with their 1-based numbers; any line ending (\n, \r\n, \r). */
+async function* lines(stream) {
+    const reader = stream.getReader();
+    let rest = "", number = 0, first = true, finished = false;
+    try {
+        for (;;) {
+            let chunk;
+            try {
+                chunk = await reader.read();
+            } catch (err) {
+                throw new BulkError(err instanceof TypeError && /decod|encod/i.test(err.message)
+                    ? "The file is not UTF-8 text. Please use a CSV or TSV table."
+                    : "The file could not be read. Please use a CSV or TSV table (optionally .gz).");
+            }
+            if (chunk.done) break;
+            let text = rest + chunk.value;
+            if (first && text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+            first = false;
+            let start = 0;
+            for (let i = 0; i < text.length; i++) {
+                const c = text.charCodeAt(i);
+                if (c !== 10 && c !== 13) continue;
+                if (c === 13 && i + 1 === text.length) break;  // \r at the end: wait for a possible \n
+                number += 1;
+                yield { line: text.slice(start, i), number };
+                if (c === 13 && text.charCodeAt(i + 1) === 10) i += 1;
+                start = i + 1;
+            }
+            rest = text.slice(start);
+        }
+        finished = true;
+        if (rest.length) {
+            number += 1;
+            yield { line: rest.replace(/\r$/, ""), number };
+        }
+    } finally {
+        // Stopped early (a gene was found, or an error): stop reading and unpacking the file.
+        if (!finished) reader.cancel().catch(() => {});
+        else reader.releaseLock();
+    }
+}
+
+/** The first non-empty line. Uses next() rather than for-await, which would close the reader. */
+async function firstLine(reader) {
+    for (;;) {
+        const { value, done } = await reader.next();
+        if (done) throw new BulkError("The file is empty.");
+        if (value.line.trim()) return value;
+    }
+}
+
+/** The first field of a line (the gene or sample name), trimmed. */
+function firstField(line, delimiter) {
+    const cut = line.indexOf(delimiter);
+    return parseRow(cut < 0 ? line : line.slice(0, cut), delimiter)[0].trim();
 }
 
 function missing(names) {
@@ -158,10 +276,6 @@ function numbers(cells, where) {
 
 // Text helpers ----------------------------------------------------------------------------
 
-function splitLines(text) {
-    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-    return text.split(/\r\n|\n|\r/);
-}
 
 function count(line, ch) {
     let n = 0;

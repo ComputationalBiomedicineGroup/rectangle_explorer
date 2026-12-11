@@ -1,6 +1,7 @@
 /* Single-cell views in the explorer.
 
    - Cell-type panel: a dot plot of the cell type's marker genes across the reference's cell types.
+   - Unknown panel: the same dot plot for the genes linked to the unknown content.
    - Gene panel: one UMAP with a switch, coloured either by the selected cell type's label or by
      the selected gene's expression. Opening a cell type switches it to the cell type; choosing a
      gene (dot plot, table, heatmap, lookup) switches it to the gene. It sits in the gene panel
@@ -56,11 +57,37 @@ export function cellTypeSC(panel, { sc, scError, cellType, markers, color, onGen
     drawUmap();
 }
 
-/** Called by the explorer when it shows the unknown content (no cell type to colour by). */
-export function unknownSC() {
+/** Called by the explorer when it shows the unknown content (no cell type to colour by):
+    a dot plot of the genes linked to it, to see whether any reference cell type expresses them. */
+export function unknownSC(panel, { sc, scError, genes = [], onGene, fileStem } = {}) {
     view.cellType = null;
     view.mode = "gene";
     view.dot = null;
+    if (fileStem !== undefined) Object.assign(view, { sc, fileStem });
+    const block = panel && panel.querySelector("[data-sc-unknown]");
+    if (block) {
+        const empty = block.querySelector("[data-sc-empty]");
+        const dotFig = block.querySelector("[data-sc-dot-figure]");
+        const info = sc && sc.info;
+        const shown = info && info.categories.length ? genes.filter((g) => sc.geneIndex.has(g)).slice(0, MAX_DOT_GENES) : [];
+        dotFig.hidden = !shown.length;
+        empty.hidden = Boolean(shown.length);
+        if (shown.length) {
+            view.dot = () => dotPlot(dotFig.querySelector('[data-chart="dotplot-unknown"]'), {
+                genes: shown, types: info.categories, stats: shown.map((g) => sc.stats(g)), selected: null, onGene,
+                label: "Dot plot of the genes linked to the unknown content in the single-cell reference",
+            });
+            view.dot();
+            dotFig.querySelector("figcaption").textContent =
+                `The top ${shown.length} genes linked to the unknown content that are in the single-cell file. Expression is ${info.normalised}.`;
+        } else {
+            empty.querySelector("p").textContent = scError || (!info
+                ? "Add the single-cell reference (.h5ad) under Files, above, to see how many of its cells express these genes."
+                : !info.categories.length
+                    ? "No cell-type column of the single-cell file matches the result's cell types. Choose the column under Files, above."
+                    : "None of these genes is in the single-cell file.");
+        }
+    }
     drawUmap();
 }
 

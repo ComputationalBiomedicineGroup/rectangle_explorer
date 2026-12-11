@@ -3,9 +3,17 @@
 
    drawBoxplot(figure, data, colors): data = {samples, cell_types, values}, colors maps a cell
    type to a CSS colour (the same as in the fraction chart, so a cell type looks the same
-   everywhere). The jitter is deterministic, so dots don't move when the figure is redrawn. */
+   everywhere). The jitter is deterministic, so dots don't move when the figure is redrawn.
+
+   With more than MANY_DOTS samples the dots would pile up (and slow the page), so each row
+   shows the density of the samples instead: a mirrored histogram behind the box. */
 
 const NS = "http://www.w3.org/2000/svg";
+export const MANY_DOTS = 300;
+const DESCRIPTION = {
+    dots: "One row per cell type; each dot is a sample. The box spans the middle half of the samples and the line marks the median, so wide boxes mean the cell type varies a lot between samples.",
+    density: "One row per cell type; the shaded shape shows how many samples have each fraction (taller = more samples). The box spans the middle half of the samples and the line marks the median, so wide boxes mean the cell type varies a lot between samples.",
+};
 
 export function drawBoxplot(figure, data, colors) {
     const plot = figure.querySelector(".figure-plot");
@@ -14,6 +22,10 @@ export function drawBoxplot(figure, data, colors) {
     svg.replaceChildren();
 
     const types = data.cell_types;
+    const density = data.samples.length > MANY_DOTS;
+    const desc = figure.querySelector(".fig-desc");
+    if (desc) desc.textContent = DESCRIPTION[density ? "density" : "dots"];
+    svg.setAttribute("aria-label", `Estimated fraction of each cell type across samples: boxes with ${density ? "the density of" : "one dot per"} sample${density ? "s" : ""}`);
     const W = 520, labelW = 118, rowH = 26, top = 4, axisH = 30;
     const H = top + types.length * rowH + axisH;
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -42,13 +54,35 @@ export function drawBoxplot(figure, data, colors) {
         const iqr = q3 - q1;
         const lo = finite.find((v) => v >= q1 - 1.5 * iqr), hi = [...finite].reverse().find((v) => v <= q3 + 1.5 * iqr);
         const boxH = 12;
+        const color = colors.get(type) || "var(--series-other)";
+        if (density) {
+            // Mirrored histogram (40 bins across the axis), lightly smoothed, behind the box.
+            const bins = 40, counts = new Float64Array(bins);
+            finite.forEach((v) => { counts[Math.min(bins - 1, Math.floor((v / scale.max) * bins))] += 1; });
+            const smooth = Array.from(counts, (c, b) => (counts[b - 1] || 0) * 0.25 + c * 0.5 + (counts[b + 1] || 0) * 0.25);
+            const peak = Math.max(...smooth, 1e-9), half = rowH * 0.44;
+            const pts = smooth.map((c, b) => [x(((b + 0.5) / bins) * scale.max), (c / peak) * half]);
+            const d = `M${x(0)},${cy}` + pts.map(([px, h]) => `L${px},${cy - h}`).join("") + `L${x(scale.max)},${cy}` +
+                [...pts].reverse().map(([px, h]) => `L${px},${cy + h}`).join("") + "Z";
+            const shape = el("path", { d, fill: color, class: "density" }, marks);
+            const hit = el("rect", { x: labelW, y: cy - rowH / 2, width: iw, height: rowH, fill: "transparent" }, marks);
+            hit.addEventListener("pointermove", (e) => {
+                shape.classList.add("is-active");
+                showTip(plot, tip, e, type, [
+                    ["median", (med * 100).toFixed(1) + "%"],
+                    ["middle half", `${(q1 * 100).toFixed(1)}–${(q3 * 100).toFixed(1)}%`],
+                    ["range", `${(finite[0] * 100).toFixed(1)}–${(finite[finite.length - 1] * 100).toFixed(1)}%`],
+                ]);
+            });
+            hit.addEventListener("pointerleave", () => { shape.classList.remove("is-active"); tip.classList.remove("is-visible"); });
+        }
         const g = el("g", { class: "box" }, marks);
         el("line", { x1: x(lo), x2: x(q1), y1: cy, y2: cy, class: "whisker" }, g);
         el("line", { x1: x(q3), x2: x(hi), y1: cy, y2: cy, class: "whisker" }, g);
         el("rect", { x: x(q1), y: cy - boxH / 2, width: Math.max(1, x(q3) - x(q1)), height: boxH, rx: 2, class: "box-body" }, g);
         el("line", { x1: x(med), x2: x(med), y1: cy - boxH / 2, y2: cy + boxH / 2, class: "median" }, g);
 
-        const color = colors.get(type) || "var(--series-other)";
+        if (density) return;
         values.forEach((v, i) => {
             if (!Number.isFinite(v)) return;
             const cyJ = cy + jitter(i, j) * (rowH * 0.32);

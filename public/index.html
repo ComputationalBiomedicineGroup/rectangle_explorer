@@ -157,6 +157,27 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
             <figure class="figure" data-fractions-figure>
                 <h2 class="fig-title fig-title-lg">Fractions per sample</h2>
                 <p class="fig-desc">Each bar is a bulk sample, split into the estimated share of each cell type. “Unknown” is the part the reference doesn't explain. Hover a bar for the numbers.</p>
+                <div class="fraction-tools" data-fraction-tools hidden>
+                    <div class="fraction-controls">
+                        <div class="field">
+                            <label for="fraction-order">Order</label>
+                            <select id="fraction-order" data-fraction-order></select>
+                        </div>
+                        <form class="field" data-fraction-find>
+                            <label for="fraction-find">Find a sample</label>
+                            <input id="fraction-find" type="search" list="fraction-find-list" placeholder="Sample name" autocomplete="off" spellcheck="false">
+                            <datalist id="fraction-find-list"></datalist>
+                        </form>
+                    </div>
+                    <p class="fraction-find-note" data-fraction-note aria-live="polite"></p>
+                    <div class="fraction-overview">
+                        <canvas data-fraction-overview role="img" aria-label="All samples in the chosen order; the outlined part is shown below"></canvas>
+                    </div>
+                    <label class="fraction-window">
+                        <span data-fraction-window-label></span>
+                        <input type="range" min="0" value="0" step="1" data-fraction-window>
+                    </label>
+                </div>
                 <div class="figure-plot">
                     <svg viewBox="0 0 520 240" role="img" aria-label="Stacked bars of estimated cell-type fractions for each sample"></svg>
                     <div class="tooltip" role="presentation"></div>
@@ -185,6 +206,36 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
                 </details>
             </div>
         </div>
+
+        <figure class="figure overview-figure" data-overview-figure hidden>
+            <div class="overview-head">
+                <div>
+                    <h2 class="fig-title fig-title-lg">Signature genes by cell type</h2>
+                    <p class="fig-desc" data-overview-desc></p>
+                </div>
+                <div class="overview-controls">
+                    <div class="overview-mode" role="group" aria-label="Expression from">
+                        <button type="button" class="seg" data-overview-mode="reference" aria-pressed="true">Reference</button>
+                        <button type="button" class="seg" data-overview-mode="sc" aria-pressed="false">Single cell</button>
+                    </div>
+                    <label class="overview-count">Genes per cell type
+                        <select data-overview-count>
+                            <option value="3">3</option>
+                            <option value="5" selected>5</option>
+                            <option value="10">10</option>
+                            <option value="20">20</option>
+                        </select>
+                    </label>
+                </div>
+            </div>
+            <div class="overview-scroll">
+                <div class="figure-plot">
+                    <svg viewBox="0 0 520 200" role="img" aria-label="Signature genes by cell type"></svg>
+                    <div class="tooltip" role="presentation"></div>
+                </div>
+            </div>
+            <figcaption data-overview-caption></figcaption>
+        </figure>
 
         <div class="info-grid">
             <div>
@@ -275,10 +326,36 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
 
             <div class="explore-panel" data-panel="unknown" hidden>
                 <h3>Unknown content</h3>
-                <p class="explore-facts">Cells not represented in the reference show up as unknown content. The genes below best follow it across samples, which hints at what is missing. Click a gene to see it in detail.</p>
+                <p class="explore-facts" data-facts></p>
                 <p class="explore-status" data-status hidden></p>
-                <div class="table-wrap" data-table></div>
-                <div class="table-exports"><button type="button" class="link-button" data-export="unknown">Download table (CSV)</button></div>
+                <figure class="figure fig-block" data-unknown-share>
+                    <h4 class="fig-title">How much of each sample is unknown?</h4>
+                    <p class="fig-desc">The share of each bulk sample that the reference's cell types don't explain, e.g. cells the reference lacks. It is the hatched top of the bars in “Fractions per sample”.</p>
+                    <div data-chart="unknown-share"></div>
+                    <figcaption class="figure-caption"></figcaption>
+                </figure>
+                <figure class="figure fig-block" data-unknown-reference hidden>
+                    <h4 class="fig-title">Does the reference express the genes linked to it?</h4>
+                    <p class="fig-desc">Rows are the genes that best follow the unknown content across samples, columns the cell types of the single-cell reference. Genes that are pale in every column are made by none of them, which points to cells the reference lacks. A dark column points to that cell type instead. Click a gene to see it in detail.</p>
+                    <div data-chart="unknown-heatmap"></div>
+                    <div class="ramp-legend"><span>0</span><span class="ramp" data-ramp-legend></span><span>1,000+ CPM</span></div>
+                    <button type="button" class="link-button heatmap-more" data-heatmap-more hidden></button>
+                    <figcaption class="figure-caption">Average expression per cell type (pseudo-bulk counts per million), on one log scale for all genes.</figcaption>
+                </figure>
+                <details class="table-toggle">
+                    <summary>Show the genes as a table</summary>
+                    <div class="table-wrap" data-table></div>
+                    <div class="table-exports"><button type="button" class="link-button" data-export="unknown">Download table (CSV)</button></div>
+                </details>
+                <div class="sc-block" data-sc-unknown>
+                    <div class="explore-empty" data-sc-empty hidden><p></p></div>
+                    <figure class="figure fig-block" data-sc-dot-figure hidden>
+                        <h4 class="fig-title">How many reference cells express these genes?</h4>
+                        <p class="fig-desc">From the single-cell reference: rows are its cell types. A bigger dot means more cells express the gene; the colour shows how high the expression is, relative to the gene's highest cell type.</p>
+                        <div data-chart="dotplot-unknown"></div>
+                        <figcaption class="figure-caption"></figcaption>
+                    </figure>
+                </div>
             </div>
 
             <div class="explore-panel" data-panel="gene" hidden>
@@ -298,6 +375,12 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
                     </figure>
                     <div class="explore-empty" data-bulk-missing hidden><p></p></div>
                 </div>
+                <figure class="figure fig-block" data-residual hidden>
+                    <h4 class="fig-title" data-fill>Is {gene} left over where the unknown content is high?</h4>
+                    <p class="fig-desc" data-fill>Each dot is a bulk sample: how much more {gene} it has than Rectangle reconstructed from the known cell types, against its unknown content. If the missing cells make {gene}, the leftover rises from left to right. Computed by rectanglepy, so it needs no bulk table here.</p>
+                    <div data-chart="residual"></div>
+                    <figcaption class="figure-caption"></figcaption>
+                </figure>
                 <figure class="figure fig-block" data-reference hidden>
                     <h4 class="fig-title" data-fill>Which cell types express {gene}?</h4>
                     <p class="fig-desc">Average expression in each cell type of the single-cell reference, as used to build the signature.</p>
@@ -331,7 +414,7 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
             <img class="on-light" src="img/finotello-lab-logo-dark.svg" alt="Finotello Lab" width="110" height="22">
         </a>
         <span>Runs in your browser · no data transferred</span>
-        <span class="footer-version" title="Explorer version and commit">v0.4.1 · <span data-commit>dev</span></span>
+        <span class="footer-version" title="Explorer version and commit">v0.6.0 · <span data-commit>dev</span></span>
         <nav class="footer-links" aria-label="Footer">
             <a href="https://rectanglepy.readthedocs.io/" target="_blank" rel="noopener">Docs</a>
             <a href="https://github.com/ComputationalBiomedicineGroup/Rectangle" target="_blank" rel="noopener">GitHub</a>

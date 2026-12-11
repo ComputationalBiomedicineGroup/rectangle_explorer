@@ -246,3 +246,35 @@ h1, h2 { letter-spacing: 0; }
 .open-grid .field > label { line-height: 1.5; }
 .open-grid .dropzone { min-height: 156px; align-content: center; }
 .link-button { font-family: var(--font-sans); font-size: .9rem; }
+
+/* Elements with the hidden attribute stay hidden even when a class sets their display. */
+[hidden] { display: none !important; }
+
+/* Fractions with many samples: order, search, overview and the window shown as bars */
+.fraction-tools { margin-bottom: 14px; }
+.fraction-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.fraction-controls .field label { font-size: .85rem; }
+.fraction-controls select, .fraction-controls input { padding: 7px 10px; font-size: .9rem; }
+.fraction-find-note { min-height: 1.4em; margin: 8px 0 6px; font-size: .88rem; color: var(--text); }
+.fraction-overview canvas { display: block; width: 100%; height: 56px; border-radius: 4px; cursor: ew-resize; touch-action: none; }
+.fraction-window { display: grid; gap: 4px; margin-top: 8px; font-size: .82rem; color: var(--muted); }
+.fraction-window input { width: 100%; accent-color: var(--indigo); }
+.figure-plot svg.has-found .col:not(.is-found) .seg { opacity: .35; }
+@media (max-width: 560px) { .fraction-controls { grid-template-columns: minmax(0, 1fr); } }
+.figure-plot .density { opacity: .45; transition: opacity .1s; pointer-events: none; }
+.figure-plot .density.is-active { opacity: .7; }
+.figure-plot .box { pointer-events: none; }
+.figure-plot .dot-many { opacity: .5; pointer-events: none; }
+
+/* Signature overview: full width, scrolls sideways when there are many genes */
+.overview-figure { margin-top: 40px; }
+.overview-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 24px; }
+.overview-head .fig-desc { max-width: 62ch; }
+.overview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 12px; }
+.overview-mode { display: flex; gap: 6px; }
+.overview-count { display: flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--text); }
+.overview-count select { padding: 5px 8px; font-size: .88rem; }
+.overview-scroll { overflow-x: auto; }
+.overview-scroll .figure-plot svg { max-width: none; height: auto; display: block; }
+.figure-plot .overview-group { font-size: 11.5px; fill: var(--text); font-weight: 600; }
+.figure-plot .overview-divider { stroke: var(--line-strong); stroke-width: 1; }

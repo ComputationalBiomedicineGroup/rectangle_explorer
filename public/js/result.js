@@ -5,11 +5,15 @@
      estimations   matrix: samples × cell types (+ "Unknown")
      parameters    JSON string (optional)
      signature/    marker_genes_per_cell_type (label-lists), pseudobulk_sig_cpm (matrix),
-                   bias_factors (vector), unkn_gene_corr (matrix), … (optional)
+                   bias_factors (vector), unkn_gene_corr (matrix: genes × corr_expr, corr_err),
+                   unkn_bulk_err (matrix: samples × genes, bulk minus reconstructed), … (optional)
 
-   The file is read with h5wasm (HDF5 compiled to WebAssembly) from memory: it never
-   leaves the computer. Only the parts the explorer needs are kept; the file is then
-   released. Errors are thrown as ResultError with a message that can be shown as is. */
+   The file is read with h5wasm (HDF5 compiled to WebAssembly): it never leaves the computer.
+   The page opens it with openResult, in a worker (result-worker.js) that mounts the File with
+   Emscripten's WORKERFS, so HDF5 reads only the parts it needs: a result of several GB (e.g.
+   thousands of samples with their leftovers) is never loaded into memory as a whole. Only the
+   parts the explorer needs are kept. Errors are thrown as ResultError with a message that can
+   be shown as is. */
 
 // h5wasm (about 4 MB) is loaded on demand, so the page responds before it has arrived.
 let h5wasm = null;
@@ -25,48 +29,111 @@ export function loadHDF5() {
     return loading;
 }
 
+import { neededGenes } from "./explore.js";
+
 export const FORMAT_NAME = "rectangle-result";
 export const SUPPORTED_FORMAT_VERSIONS = ["1"];
 const SUM_TOLERANCE = 0.01;
 const MAX_CELL_TYPES = 100;
+// The per-sample leftovers (unkn_bulk_err) are kept whole up to this size; above it (e.g.
+// thousands of samples × all genes) only the columns of the marker and unknown-content genes.
+// (An object, so the tests can lower it.)
+export const limits = { residualValues: 25_000_000 };
+const RESIDUAL_BLOCK = 4_000_000;  // values read at a time when keeping only some columns
 
 export class ResultError extends Error {}
 
 let counter = 0;
 
-/** Read a result file from its bytes (Uint8Array). Returns the analysis model used by the page. */
-export async function readResult(bytes, filename) {
-    if (!isHDF5(bytes)) throw new ResultError("This is not an HDF5 file. Please choose a Rectangle result (.rect.h5).");
-    let Module;
+const NOT_HDF5 = "This is not an HDF5 file. Please choose a Rectangle result (.rect.h5).";
+const DAMAGED = "The file could not be read as a Rectangle result. It may be damaged or incomplete.";
+
+/** Open a result File in a worker (see the top of this file); if workers aren't available,
+    read it here, in memory. Returns the analysis model used by the page. */
+export function openResult(file, filename = file.name) {
+    let worker;
     try {
-        Module = await (await loadHDF5()).ready;
+        worker = new Worker(new URL("./result-worker.js", import.meta.url), { type: "module" });
     } catch (err) {
-        loading = null;  // allow a retry, e.g. after a dropped connection
-        throw new ResultError("The HDF5 reader could not be loaded. Please check your connection and try again.");
+        return readResultFile(file, filename);
     }
+    return new Promise((resolve, reject) => {
+        worker.onmessage = (event) => {
+            worker.terminate();  // frees the worker's copy of HDF5 and its memory
+            if (event.data.type === "result") resolve(event.data.model);
+            else reject(new ResultError(event.data.message));
+        };
+        worker.onerror = (event) => {
+            event.preventDefault();
+            worker.terminate();
+            readResultFile(file, filename).then(resolve, reject);
+        };
+        worker.postMessage({ file, filename });
+    });
+}
+
+/** Read a result from a File or Blob: mounted with WORKERFS in a worker, else read into memory. */
+export async function readResultFile(file, filename) {
+    if (typeof FileReaderSync === "undefined" || typeof WorkerGlobalScope === "undefined") {
+        return readResult(new Uint8Array(await file.arrayBuffer()), filename);
+    }
+    if (!(await isHDF5((offset) => file.slice(offset, offset + 8).arrayBuffer().then((b) => new Uint8Array(b)), file.size))) {
+        throw new ResultError(NOT_HDF5);
+    }
+    const Module = await hdf5Module();
+    const dir = `/result-${++counter}`;
+    Module.FS.mkdir(dir);
+    Module.FS.mount(Module.WORKERFS, { blobs: [{ name: "result.h5", data: file }] }, dir);
+    try {
+        return openAndRead(`${dir}/result.h5`, filename, file.size);
+    } finally {
+        try { Module.FS.unmount(dir); Module.FS.rmdir(dir); } catch (err) { /* already gone */ }
+    }
+}
+
+/** Read a result file from its bytes (Uint8Array). */
+export async function readResult(bytes, filename) {
+    if (!(await isHDF5(async (offset) => bytes.subarray(offset, offset + 8), bytes.length))) throw new ResultError(NOT_HDF5);
+    const Module = await hdf5Module();
     const path = `/result-${++counter}.h5`;
     Module.FS.writeFile(path, bytes);
-    let file;
     try {
-        try {
-            file = new h5wasm.File(path, "r");
-            return read(file, filename, bytes.length);
-        } catch (err) {
-            if (err instanceof ResultError) throw err;
-            console.error(err);
-            throw new ResultError("The file could not be read as a Rectangle result. It may be damaged or incomplete.");
-        }
+        return openAndRead(path, filename, bytes.length);
     } finally {
-        if (file) file.close();
         Module.FS.unlink(path);
     }
 }
 
-/** HDF5 signature at offset 0, 512, 1024, 2048, … (a user block can precede the superblock). */
-function isHDF5(bytes) {
+async function hdf5Module() {
+    try {
+        return await (await loadHDF5()).ready;
+    } catch (err) {
+        loading = null;  // allow a retry, e.g. after a dropped connection
+        throw new ResultError("The HDF5 reader could not be loaded. Please check your connection and try again.");
+    }
+}
+
+function openAndRead(path, filename, size) {
+    let file;
+    try {
+        file = new h5wasm.File(path, "r");
+        return read(file, filename, size);
+    } catch (err) {
+        if (err instanceof ResultError) throw err;
+        console.error(err);
+        throw new ResultError(DAMAGED);
+    } finally {
+        if (file) file.close();
+    }
+}
+
+/** HDF5 signature at offset 0, 512, 1024, 2048, … (a user block can precede the superblock).
+    at(offset) gives the 8 bytes at an offset. */
+async function isHDF5(at, length) {
     const signature = [0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a];
-    for (let offset = 0; offset + 8 <= bytes.length; offset = offset ? offset * 2 : 512) {
-        if (signature.every((b, i) => bytes[offset + i] === b)) return true;
+    for (let offset = 0; offset + 8 <= length; offset = offset ? offset * 2 : 512) {
+        const bytes = await at(offset);
+        if (signature.every((b, i) => bytes[i] === b)) return true;
     }
     return false;
 }
@@ -125,7 +192,7 @@ function readFractions(group) {
 }
 
 function readSignature(sig) {
-    const out = { markers: null, reference: null, bias: null, unknownCorr: null };
+    const out = { markers: null, reference: null, bias: null, unknownCorr: null, residuals: null };
     // Each part is optional; a broken part is skipped rather than failing the whole file.
     const tryRead = (key, fn) => {
         const node = child(sig, key);
@@ -141,7 +208,41 @@ function readSignature(sig) {
     out.reference = tryRead("pseudobulk_sig_cpm", (g) => matrix(g, "pseudobulk_sig_cpm"));
     out.bias = tryRead("bias_factors", vector);
     out.unknownCorr = tryRead("unkn_gene_corr", (g) => matrix(g, "unkn_gene_corr"));
+    out.residuals = tryRead("unkn_bulk_err", (g) => residualMatrix(g, neededGenes({ signature: out })));
     return out;
+}
+
+/** unkn_bulk_err: per sample and gene, the bulk minus the bulk reconstructed from the known
+    cell types (same units as the bulk). Kept as 32-bit floats: it can be large. Above
+    limits.residualValues only the columns of the `keep` genes are kept (partial: true), read in
+    blocks of rows so the whole matrix is never in memory. */
+function residualMatrix(group, keep) {
+    const samples = labels(child(group, "rows"));
+    const genes = labels(child(group, "columns"));
+    const dataset = child(group, "values");
+    if (!(dataset instanceof h5wasm.Dataset)) throw new ResultError('"unkn_bulk_err" has no values.');
+    const shape = dataset.shape;
+    if (shape.length !== 2 || shape[0] !== samples.length || shape[1] !== genes.length) {
+        throw new ResultError('"unkn_bulk_err" has the wrong shape.');
+    }
+    if (samples.length * genes.length <= limits.residualValues) {
+        return { samples, genes, values: Float32Array.from(dataset.value, Number), partial: false };
+    }
+    const columns = [];
+    const seen = new Set();
+    genes.forEach((g, j) => { if (keep.has(g) && !seen.has(g)) { seen.add(g); columns.push(j); } });
+    const n = samples.length, k = columns.length;
+    const values = new Float32Array(n * k);
+    const rowsPerBlock = Math.max(1, Math.floor(RESIDUAL_BLOCK / genes.length));
+    for (let r0 = 0; r0 < n; r0 += rowsPerBlock) {
+        const r1 = Math.min(n, r0 + rowsPerBlock);
+        const block = dataset.slice([[r0, r1], [0, genes.length]]);
+        for (let i = r0; i < r1; i++) {
+            const base = (i - r0) * genes.length;
+            for (let c = 0; c < k; c++) values[i * k + c] = Number(block[base + columns[c]]);
+        }
+    }
+    return { samples, genes: columns.map((j) => genes[j]), values, partial: true };
 }
 
 function readParameters(dataset) {

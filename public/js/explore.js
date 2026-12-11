@@ -92,6 +92,8 @@ export function geneView(result, bulk, gene) {
                 out.unknown_corr = Object.fromEntries(sig.unknownCorr.columns.map((c, j) => [c, finite(sig.unknownCorr.values[i * n + j])]));
             }
         }
+        const residual = residualsOf(result, gene);
+        if (residual) out.residual = residual;
     }
     if (bulk) {
         const values = bulkRow(bulk, gene);
@@ -104,7 +106,9 @@ export function geneView(result, bulk, gene) {
     return out;
 }
 
-/** Genes whose reconstruction error, or expression, best follows the estimated unknown content. */
+/** Genes whose reconstruction error, or expression, best follows the estimated unknown content,
+    ranked by the correlation with the error as rectanglepy computed it (unkn_gene_corr), with
+    their reference expression and, if the file has them, their mean leftover per sample. */
 export function unknownView(result, bulk) {
     if (!result.cellTypes.includes("Unknown")) throw new ExploreError("This result has no unknown content estimate.");
     const sig = signature(result);
@@ -113,13 +117,24 @@ export function unknownView(result, bulk) {
     const e = columns.indexOf("corr_err"), x = columns.indexOf("corr_expr");
     if (e < 0 || x < 0) throw new ExploreError("The unknown-content gene correlations are incomplete.");
     const n = columns.length;
-    const order = genes.map((_, i) => i)
-        .filter((i) => Number.isFinite(values[i * n + e]))
-        .sort((a, b) => values[b * n + e] - values[a * n + e])
-        .slice(0, MAX_UNKNOWN_GENES);
+    const order = topUnknown(sig.unknownCorr, e);
+    const ref = sig.reference ? reference(sig) : null;
     return {
         has_bulk: Boolean(bulk),
-        genes: order.map((i) => ({ gene: genes[i], corr_err: finite(values[i * n + e]), corr_expr: finite(values[i * n + x]) })),
+        has_residuals: Boolean(sig.residuals),
+        reference_cell_types: ref ? ref.columns : [],
+        genes: order.map((i) => {
+            const gene = genes[i];
+            const residual = residualsOf(result, gene);
+            const ok = residual ? residual.filter(Number.isFinite) : [];
+            return {
+                gene,
+                corr_err: finite(values[i * n + e]),
+                corr_expr: finite(values[i * n + x]),
+                cpm: ref && ref.row.has(gene) ? ref.get(gene) : null,
+                mean_residual: ok.length ? finite(mean(ok)) : null,
+            };
+        }),
     };
 }
 
@@ -151,7 +166,47 @@ function reference(sig) {
     return sig.referenceIndex;
 }
 
+/** Rows of unkn_gene_corr with the strongest link to the unknown content (corr_err), best first. */
+function topUnknown({ rows, columns, values }, e) {
+    const n = columns.length;
+    return rows.map((_, i) => i)
+        .filter((i) => Number.isFinite(values[i * n + e]))
+        .sort((a, b) => values[b * n + e] - values[a * n + e])
+        .slice(0, MAX_UNKNOWN_GENES);
+}
+
+/** The genes the views need from the bulk table up front: the marker genes and the genes
+    shown for the unknown content. Others are only looked up on request (a gene's page). */
+export function neededGenes(result) {
+    const out = new Set();
+    const sig = result.signature;
+    if (!sig) return out;
+    if (sig.markers) for (const genes of sig.markers.values()) genes.forEach((g) => out.add(g));
+    const e = sig.unknownCorr ? sig.unknownCorr.columns.indexOf("corr_err") : -1;
+    if (e >= 0) topUnknown(sig.unknownCorr, e).forEach((i) => out.add(sig.unknownCorr.rows[i]));
+    return out;
+}
+
+/** A gene's leftover (bulk minus reconstructed) per sample, in the order of result.samples. */
+function residualsOf(result, gene) {
+    const res = result.signature && result.signature.residuals;
+    if (!res) return null;
+    if (!res.index) {
+        res.index = new Map();
+        res.genes.forEach((g, j) => { if (!res.index.has(g)) res.index.set(g, j); });
+        const row = new Map(res.samples.map((s, i) => [s, i]));
+        res.order = result.samples.map((s) => (row.has(s) ? row.get(s) : -1));
+    }
+    const j = res.index.get(gene);
+    if (j === undefined) return null;
+    const n = res.genes.length;
+    const values = res.order.map((i) => (i < 0 ? null : finite(res.values[i * n + j])));
+    return values.some((v) => v !== null) ? values : null;
+}
+
 function bulkRow(bulk, gene) {
+    // Genes read from the file on request (a large table kept only in part, see bulk.js)
+    if (bulk.extra && bulk.extra.has(gene)) return bulk.extra.get(gene);
     if (!bulk.index) {
         bulk.index = new Map();
         bulk.genes.forEach((g, i) => bulk.index.set(g, i));

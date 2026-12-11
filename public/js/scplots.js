@@ -10,11 +10,11 @@ const NS = "http://www.w3.org/2000/svg";
 // Expressing cells start part-way up the ramp, so even low expression stands out from the grey.
 const LOW = 0.35;
 
-export function dotPlot(container, { genes, types, stats, selected, onGene }) {
+export function dotPlot(container, { genes, types, stats, selected, onGene, label = "Dot plot of marker genes in the single-cell reference" }) {
     const W = 520, labelW = 112, top = 70, rowH = 20, legendH = 46;
     const colW = Math.min(26, (W - labelW - 8) / Math.max(1, genes.length));
     const H = top + types.length * rowH + legendH;
-    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Dot plot of marker genes in the single-cell reference" });
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label });
     const tip = document.createElement("div");
     tip.className = "tooltip";
     container.replaceChildren(svg, tip);
@@ -166,7 +166,7 @@ export function readRamp() {
     return colors.length >= 2 ? colors : ["#14123a", "#cce3fd"];
 }
 
-function rampColor(ramp, t) {
+export function rampColor(ramp, t) {
     const p = Math.min(1, Math.max(0, t)) * (ramp.length - 1);
     const i = Math.min(ramp.length - 2, Math.floor(p));
     const a = hex(ramp[i]), b = hex(ramp[i + 1]), f = p - i;

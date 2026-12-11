@@ -9,9 +9,10 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import * as h5wasm from "../public/js/vendor/h5wasm/hdf5_hl.js";
-import { readResult, ResultError } from "../public/js/result.js";
-import { readBulk, BulkError } from "../public/js/bulk.js";
-import { cellTypeView, geneView, unknownView, ExploreError } from "../public/js/explore.js";
+import { readResult, ResultError, limits } from "../public/js/result.js";
+import { readBulk, BulkError, readBulkFile, readBulkGene } from "../public/js/bulk.js";
+import { cellTypeView, geneView, unknownView, neededGenes, ExploreError } from "../public/js/explore.js";
+import { overviewGenes } from "../public/js/signature-overview.js";
 import { csv } from "../public/js/exports.js";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -19,6 +20,17 @@ const EXAMPLE_RESULT = new Uint8Array(readFileSync(here("../public/example/finot
 const EXAMPLE_BULK_GZ = new Uint8Array(readFileSync(here("../public/example/finotello_bulks_tpm.csv.gz")));
 const EXAMPLE_BULK = new Uint8Array(gunzipSync(EXAMPLE_BULK_GZ));
 const EXPECTED = JSON.parse(readFileSync(here("expected/finotello_hao.json"), "utf8"));
+// What the explorer adds to the Python implementation's views (made by scripts/make_unknown_test_data.py).
+const UNKNOWN_EXPECTED = JSON.parse(readFileSync(here("expected/finotello_hao_unknown.json"), "utf8"));
+const EXPLORER_ONLY = { unknown: ["has_residuals", "reference_cell_types"], unknownGene: ["cpm", "mean_residual"], gene: ["residual"] };
+
+/** A view without the fields only the explorer has, to compare with the Python implementation. */
+function pythonFields(view, kind) {
+    const out = { ...view };
+    EXPLORER_ONLY[kind].forEach((k) => delete out[k]);
+    if (kind === "unknown") out.genes = view.genes.map((g) => pythonFields(g, "unknownGene"));
+    return out;
+}
 const text = (s) => new TextEncoder().encode(s);
 
 // Minimal runner -----------------------------------------------------------------------------
@@ -133,11 +145,11 @@ test("explorer matches the Python implementation", async () => {
         compare(cellTypeView(example, bulk, cellType), expected, `cellType[${cellType}]`, problems);
         views++;
     }
-    compare(unknownView(example, bulk), EXPECTED.unknown, "unknown", problems);
+    compare(pythonFields(unknownView(example, bulk), "unknown"), EXPECTED.unknown, "unknown", problems);
     for (const [gene, expected] of Object.entries(EXPECTED.genes)) {
         let actual;
         try {
-            actual = geneView(example, bulk, gene);
+            actual = pythonFields(geneView(example, bulk, gene), "gene");
         } catch (err) {
             assert(err instanceof ExploreError, `gene ${gene}: ${err}`);
             actual = { error: err.message };
@@ -147,6 +159,75 @@ test("explorer matches the Python implementation", async () => {
     }
     assert(views === 18, `expected 18 views, compared ${views}`);
     assert(!problems.length, `${problems.length} differences:\n  ${problems.slice(0, 10).join("\n  ")}`);
+});
+
+test("explorer's unknown-content extras match the result file", () => {
+    const problems = [];
+    // Without the bulk table: everything here comes from the result file.
+    const view = unknownView(example, null);
+    equal(view.has_residuals, true, "has_residuals:");
+    compare(view.reference_cell_types, UNKNOWN_EXPECTED.reference_cell_types, "reference_cell_types", problems);
+    compare(view.genes.map((g) => ({ gene: g.gene, cpm: g.cpm, mean_residual: g.mean_residual })), UNKNOWN_EXPECTED.unknown_genes, "unknown.genes", problems);
+    for (const [gene, expected] of Object.entries(UNKNOWN_EXPECTED.residuals)) {
+        compare(geneView(example, null, gene).residual, expected, `residual[${gene}]`, problems);
+    }
+    assert(!problems.length, `${problems.length} differences:\n  ${problems.slice(0, 10).join("\n  ")}`);
+    // A file without the leftovers still gives the unknown view, without them.
+    const plain = { ...example, signature: { ...example.signature, residuals: null } };
+    const without = unknownView(plain, null);
+    equal(without.has_residuals, false, "has_residuals without leftovers:");
+    assert(without.genes.every((g) => g.mean_residual === null) && !("residual" in geneView(plain, null, "LTF")), "leftovers without unkn_bulk_err");
+});
+
+test("keeps only the needed leftovers of a large result", async () => {
+    const full = example.signature.residuals;
+    const saved = limits.residualValues;
+    limits.residualValues = 100;
+    let part;
+    try {
+        part = (await readResult(EXAMPLE_RESULT, "finotello_hao.rect.h5")).signature.residuals;
+    } finally {
+        limits.residualValues = saved;
+    }
+    equal(full.partial, false, "the example is kept whole:");
+    equal(part.partial, true, "partial:");
+    assert(part.genes.length < full.genes.length && part.genes.includes("LTF") && part.genes.includes("CD8A"), "keeps the unknown-content and marker genes");
+    const n = part.genes.length, N = full.genes.length;
+    for (const gene of ["LTF", "CD8A"]) {
+        const j = part.genes.indexOf(gene), J = full.genes.indexOf(gene);
+        const a = part.samples.map((_, i) => part.values[i * n + j]), b = full.samples.map((_, i) => full.values[i * N + J]);
+        equal(a.join(), b.join(), `${gene} leftovers:`);
+    }
+});
+
+test("the signature overview ranks each cell type's markers by specificity", () => {
+    const groups = overviewGenes(example, 5);
+    const { rows, columns, values } = example.signature.reference;
+    equal(groups.map((g) => g.type).join(), example.cellTypes.filter((t) => t !== "Unknown").join(), "cell types in result order:");
+    equal(groups[0].genes.join(), "LINC00926,MS4A1,CD22,VPREB3,PAX5", "B cells:");
+    const n = columns.length;
+    for (const { type, genes } of groups) {
+        const markers = new Set(example.signature.markers.get(type));
+        assert(genes.length === 5 && genes.every((g) => markers.has(g)), `${type}: five of its own markers`);
+        // Independently: own CPM over the highest other, both + 1
+        const own = columns.indexOf(type);
+        const score = (g) => {
+            const i = rows.indexOf(g);
+            const other = Math.max(...columns.map((_, j) => (j === own ? 0 : values[i * n + j])));
+            return (values[i * n + own] + 1) / (other + 1);
+        };
+        const best = [...markers].filter((g) => rows.includes(g)).map(score).sort((a, b) => b - a).slice(0, 5);
+        equal(genes.map(score).map((v) => v.toFixed(6)).join(), best.map((v) => v.toFixed(6)).join(), `${type} scores:`);
+    }
+    assert(overviewGenes({ ...example, signature: null }, 5).length === 0, "no signature, no genes");
+});
+
+test("a large bulk table keeps the marker and unknown-content genes", () => {
+    const needed = neededGenes(example);
+    for (const genes of example.signature.markers.values()) assert(genes.every((g) => needed.has(g)), "every marker is kept");
+    for (const g of unknownView(example, null).genes) assert(needed.has(g.gene), `unknown-content gene ${g.gene} is kept`);
+    assert(needed.size < example.signature.reference.rows.length / 10, `only a few genes (${needed.size})`);
+    return `${needed.size} genes`;
 });
 
 test("explorer without bulk data", () => {
@@ -203,6 +284,35 @@ test("explains bulk tables that don't fit", async () => {
     await rejects(readBulk(text("gene,S1,S2,S3\nX,1,2\n"), "x.csv", SAMPLES), BulkError, /Line 2 has 3 columns/);
     await rejects(readBulk(text("just one column\n"), "x.csv", SAMPLES), BulkError, /Could not find columns/);
     await rejects(readBulk(new Uint8Array([0xff, 0xfe, 0x00]), "x.csv", SAMPLES), BulkError, /not UTF-8/);
+});
+
+test("reads any line ending", async () => {
+    for (const eol of ["\n", "\r\n", "\r"]) {
+        const t = await readBulk(text(["gene,S1,S2,S3", "X,1,2,3", "Y,4,5,6", ""].join(eol)), "x.csv", SAMPLES);
+        equal(t.genes.join() + " " + Array.from(t.values).join(), "X,Y 1,2,3,4,5,6", `line ending ${JSON.stringify(eol)}:`);
+    }
+});
+
+test("keeps only the needed genes of a large table and reads others on request", async () => {
+    if (typeof Blob === "undefined" || typeof TextDecoderStream === "undefined") return "skipped (Node < 18)";
+    const genes = Array.from({ length: 50 }, (_, g) => `G${g}`);
+    const value = (g, j) => g * 10 + j;
+    const byGene = [",S1,S2,S3,extra", ...genes.map((g, k) => `${g},${value(k, 0)},${value(k, 1)},${value(k, 2)},0`)].join("\n");
+    const bySample = ["sample," + genes.join(","), ...SAMPLES.map((s, j) => `${s},${genes.map((_, k) => value(k, j)).join(",")}`), "other," + genes.map(() => 1).join(",")].join("\n");
+    for (const [name, table] of [["genes × samples", byGene], ["samples × genes", bySample]]) {
+        const blob = new Blob([table]);
+        // Budget of 30 values = 10 genes × 3 samples: too small for all 50, so only the wanted ones.
+        const t = await readBulkFile(blob, "x.csv", SAMPLES, { wanted: new Set(["G7", "G40", "NOPE"]), budget: 30 });
+        equal(t.partial, true, `${name} partial:`);
+        equal(t.geneCount, 50, `${name} gene count:`);
+        equal(t.genes.join(), "G7,G40", `${name} kept genes:`);
+        equal(Array.from(t.values).join(), "70,71,72,400,401,402", `${name} kept values:`);
+        equal(Array.from(await readBulkGene(blob, SAMPLES, "G23", t.layout)).join(), "230,231,232", `${name} G23 on request:`);
+        equal(await readBulkGene(blob, SAMPLES, "NOPE", t.layout), null, `${name} missing gene:`);
+        const all = await readBulkFile(blob, "x.csv", SAMPLES, { wanted: new Set(["G7"]) });
+        equal(all.partial, false, `${name} within the budget keeps every gene:`);
+        equal(all.genes.length, 50, `${name} all genes:`);
+    }
 });
 
 // Exports -------------------------------------------------------------------------------------

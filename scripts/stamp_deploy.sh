@@ -21,16 +21,16 @@ grep -q "commit/${sha}" "$dir/index.html"
 # Stylesheets and the entry module in index.html
 perl -pi -e "s#((?:href|src)=\")((?:css|js)/[^\"?]+\.(?:css|js))\"#\$1\$2?v=${short}\"#g" "$dir/index.html"
 
-# Relative imports between modules: from "./x.js", import("./x.js"), new URL("./x.js", …)
+# Relative imports between modules: from "./x.js", import "./x.js", import("./x.js"), new URL("./x.js", …)
 # (hdf5_util.js is h5wasm's compiled code and imports nothing relative)
 find "$dir/js" -name '*.js' ! -name 'hdf5_util.js' -print0 | xargs -0 perl -pi -e \
-    "s#((?:\\bfrom|\\bimport\\(|\\bnew URL\\()\\s*)([\"'])(\\.{1,2}/[^\"'?]+\\.js)\\2#\$1\$2\$3?v=${short}\$2#g"
+    "s#((?:\\bfrom|\\bimport\\(|\\bimport|\\bnew URL\\()\\s*)([\"'])(\\.{1,2}/[^\"'?]+\\.js)\\2#\$1\$2\$3?v=${short}\$2#g"
 
 # Check that nothing was missed
 if grep -nE '(href|src)="(css|js)/[^"?]+"' "$dir/index.html"; then
     echo "unstamped asset in index.html" >&2; exit 1
 fi
-if find "$dir/js" -name '*.js' ! -name 'hdf5_util.js' -print0 | xargs -0 grep -nE "(\\bfrom|\\bimport\\(|\\bnew URL\\()\\s*[\"']\\.{1,2}/[^\"'?]+\\.js[\"']"; then
+if find "$dir/js" -name '*.js' ! -name 'hdf5_util.js' -print0 | xargs -0 grep -nE "(\\bfrom|\\bimport\\(|\\bimport|\\bnew URL\\()\\s*[\"']\\.{1,2}/[^\"'?]+\\.js[\"']"; then
     echo "unstamped import" >&2; exit 1
 fi
 echo "stamped ${short}"

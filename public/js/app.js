@@ -4,12 +4,13 @@
 
    All text from the files goes into the page with textContent. */
 
-import { loadHDF5, readResult } from "./result.js";
-import { readBulk } from "./bulk.js";
-import { cellTypeView, geneView, unknownView } from "./explore.js";
+import { openResult } from "./result.js";
+import { readBulkFile, readBulkGene } from "./bulk.js";
+import { cellTypeView, geneView, unknownView, neededGenes } from "./explore.js";
 import { drawFractionChart } from "./fraction-chart.js";
 import { drawBoxplot, quantile } from "./boxplot.js";
 import { mountExplorer } from "./explorer.js";
+import { drawOverview } from "./signature-overview.js";
 import { addFigureExports, downloadCSV, slug } from "./exports.js";
 import { initDropzones } from "./theme.js";
 import { SingleCell } from "./sc.js";
@@ -24,10 +25,10 @@ const MAX_SERIES = 8;
 
 const $ = (selector, scope = document) => scope.querySelector(selector);
 const views = { start: $('[data-view="start"]'), analysis: $('[data-view="analysis"]') };
-const state = { result: null, bulk: null, sc: null, scFile: null, scError: null, scLoading: false };
+const state = { result: null, bulk: null, sc: null, scFile: null, scError: null, scLoading: false, explorer: null };
+const overview = { mode: "reference", count: 5 };
 
 initDropzones();
-loadHDF5().catch(() => { /* reported when a file is opened */ });
 
 // Opening files ---------------------------------------------------------------------------
 
@@ -42,33 +43,27 @@ form.addEventListener("submit", async (e) => {
     const scFile = $("[data-sc-input]").files[0];
     if (!resultFile) return showError(openError, "Choose a Rectangle result file (.rect.h5).");
     await open(
-        async () => ({ bytes: await bytesOf(resultFile), name: resultFile.name }),
-        bulkFile ? async () => ({ bytes: await bytesOf(bulkFile), name: bulkFile.name }) : null,
+        async () => resultFile,
+        bulkFile ? async () => bulkFile : null,
         scFile ? async () => scFile : null,
     );
 });
 
 $("[data-example]").addEventListener("click", () => open(
-    () => fetchBytes(EXAMPLE.result),
-    () => fetchBytes(EXAMPLE.bulk),
-    async () => {
-        const response = await fetch(EXAMPLE.sc);
-        if (!response.ok) throw new Error(`Could not load the example (${response.status}).`);
-        return new File([await response.blob()], EXAMPLE.sc.split("/").pop());
-    },
+    () => fetchFile(EXAMPLE.result),
+    () => fetchFile(EXAMPLE.bulk),
+    () => fetchFile(EXAMPLE.sc),
 ));
 
 async function open(loadResult, loadBulk, loadSC) {
     showError(openError, "");
     setBusy(true, "Reading the result…");
     try {
-        const r = await loadResult();
-        const result = await readResult(r.bytes, r.name);
+        const result = await openResult(await loadResult());
         let bulk = null;
         if (loadBulk) {
             setBusy(true, "Reading the bulk table…");
-            const b = await loadBulk();
-            bulk = await readBulk(b.bytes, b.name, result.samples);
+            bulk = await bulkOf(await loadBulk(), result, (text) => setBusy(true, text));
         }
         state.result = result;
         state.bulk = bulk;
@@ -90,14 +85,34 @@ function setBusy(busy, message) {
     openStatus.textContent = message;
 }
 
-async function bytesOf(file) {
-    return new Uint8Array(await file.arrayBuffer());
+/** Read a bulk table as a stream, with progress. A table too large to keep whole keeps the
+    genes the views need; others are read from the file when asked for (see lookupGene). */
+async function bulkOf(file, result, report) {
+    let shown = -1;
+    const bulk = await readBulkFile(file, file.name, result.samples, {
+        wanted: neededGenes(result),
+        onProgress: (f) => {
+            const p = Math.floor(f * 100);
+            if (p !== shown && file.size > 5e6) report(`Reading the bulk table… ${p}%`);
+            shown = p;
+        },
+    });
+    bulk.file = file;
+    bulk.extra = new Map();
+    return bulk;
 }
 
-async function fetchBytes(url) {
+/** For a table kept in part: read a gene the views ask for from the file (once). */
+async function lookupGene(bulk, samples, gene) {
+    if (!bulk || !bulk.partial || bulk.extra.has(gene) || bulk.genes.includes(gene)) return;
+    const values = await readBulkGene(bulk.file, samples, gene, bulk.layout);
+    if (values) bulk.extra.set(gene, Float32Array.from(values));
+}
+
+async function fetchFile(url) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Could not load the example (${response.status}).`);
-    return { bytes: new Uint8Array(await response.arrayBuffer()), name: url.split("/").pop() };
+    return new File([await response.blob()], url.split("/").pop());
 }
 
 // Adding or replacing the bulk table later
@@ -111,7 +126,7 @@ $("[data-bulk-add]").addEventListener("change", async (e) => {
     showError(error, "");
     status.textContent = "Reading…";
     try {
-        state.bulk = await readBulk(await bytesOf(file), file.name, state.result.samples);
+        state.bulk = await bulkOf(file, state.result, (text) => { status.textContent = text; });
         render();
     } catch (err) {
         console.error(err);
@@ -201,13 +216,13 @@ function render() {
     const figure = $("[data-fractions-figure]");
     figure.querySelector("svg").replaceChildren();
     drawFractionChart(figure, chartData);
-    addFigureExports(figure, () => `${stem}_fractions`);
+    addFigureExports(figure, () => `${fileStem(state.result.filename)}_fractions`);
 
     const colors = new Map(cellTypeColors(result.cellTypes).map((t) => [t.name, t.color]));
     colors.set("Unknown", "var(--series-unknown)");
     const boxFigure = $("[data-boxplot-figure]");
     drawBoxplot(boxFigure, chartData, colors);
-    addFigureExports(boxFigure, () => `${stem}_fractions_boxplot`);
+    addFigureExports(boxFigure, () => `${fileStem(state.result.filename)}_fractions_boxplot`);
 
     $("[data-summary]").replaceChildren(...result.cellTypes.map((name, j) => {
         const column = result.fractions.map((row) => row[j]);
@@ -237,7 +252,8 @@ function renderFiles() {
     kv($("[data-files]"), [
         ["Result", `${result.filename} · ${formatSize(result.size)}`],
         ["Format", `v${result.formatVersion}${result.signature ? "" : " · no signature"}`],
-        ["Bulk", bulk ? `${bulk.filename} · ${bulk.genes.length.toLocaleString("en")} genes${bulk.duplicates ? ` (${bulk.duplicates} duplicates skipped)` : ""}` : "not added"],
+        ["Bulk", bulk ? `${bulk.filename} · ${formatSize(bulk.size)} · ${bulk.geneCount.toLocaleString("en")} genes${bulk.duplicates ? ` (${bulk.duplicates} duplicates skipped)` : ""}` +
+            (bulk.partial ? ` · the ${bulk.genes.length.toLocaleString("en")} marker and unknown-content genes kept in memory, others read from the file when you look them up` : "") : "not added"],
         ["Single cell", scText],
     ]);
     $("[data-bulk-add-label]").textContent = bulk ? "Replace bulk expression" : "Add bulk expression";
@@ -259,8 +275,50 @@ function option(value, label) {
     return o;
 }
 
+// Signature overview ------------------------------------------------------------------------
+
+const overviewFigure = $("[data-overview-figure]");
+overviewFigure.querySelectorAll("[data-overview-mode]").forEach((b) => b.addEventListener("click", () => {
+    overview.mode = b.dataset.overviewMode;
+    renderOverview();
+}));
+$("[data-overview-count]").addEventListener("change", (e) => {
+    overview.count = Number(e.target.value);
+    renderOverview();
+});
+document.addEventListener("themechange", () => state.result && !overviewFigure.hidden && renderOverview());
+
+function renderOverview() {
+    const { result, sc } = state;
+    const sig = result.signature;
+    overviewFigure.hidden = !(sig && sig.markers && sig.reference);
+    if (overviewFigure.hidden) return;
+    const hasSC = Boolean(sc && sc.info && sc.info.mean);
+    if (!hasSC) overview.mode = "reference";
+    overviewFigure.querySelectorAll("[data-overview-mode]").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b.dataset.overviewMode === overview.mode));
+        if (b.dataset.overviewMode === "sc") {
+            b.disabled = !hasSC;
+            b.title = hasSC ? "" : state.scLoading ? "Reading the single-cell file…" : "Add the single-cell reference (under Files, below) to see this";
+        }
+    });
+    const colors = new Map(cellTypeColors(result.cellTypes).map((t) => [t.name, t.color === "var(--series-other)" ? "var(--muted)" : t.color]));
+    const drawn = drawOverview(overviewFigure, {
+        result, colors, count: overview.count, mode: overview.mode, sc,
+        onGene: (gene) => state.explorer && state.explorer.showGene(gene),
+    });
+    $("[data-overview-desc]").textContent = drawn.mode === "sc"
+        ? "The most specific marker genes of each cell type (columns, grouped), in the cells of the single-cell reference (rows). Dot size is the share of cells expressing the gene, colour its mean expression relative to its highest cell type. Click a gene to explore it."
+        : "The most specific marker genes of each cell type (columns, grouped), in the pseudo-bulk reference (rows), each relative to its highest cell type. Bright blocks along the diagonal mean the cell types are told apart well. Click a gene to explore it.";
+    const shown = drawn.groups.reduce((s, g) => s + g.genes.length, 0);
+    const total = [...sig.markers.values()].reduce((s, g) => s + new Set(g).size, 0);
+    $("[data-overview-caption]").textContent = `${shown} of ${total.toLocaleString("en")} marker genes, ranked by expression in their cell type over the next-highest cell type.`;
+    addFigureExports(overviewFigure, () => `${fileStem(state.result.filename)}_signature_overview`);
+}
+
 function renderExplorer(stem) {
     const { result, bulk } = state;
+    renderOverview();
     const slot = $("[data-explore-slot]");
     if (!result.signature) {
         const note = document.createElement("div");
@@ -296,11 +354,14 @@ function renderExplorer(stem) {
     });
 
     slot.replaceChildren(section);
-    mountExplorer(section, {
+    state.explorer = mountExplorer(section, {
         fractions: { samples: result.samples, cell_types: result.cellTypes, values: result.fractions },
-        explore: (view, name) => {
+        explore: async (view, name) => {
             if (view === "cell-type") return cellTypeView(result, bulk, name);
-            if (view === "gene") return geneView(result, bulk, name);
+            if (view === "gene") {
+                await lookupGene(bulk, result.samples, name);
+                return geneView(result, bulk, name);
+            }
             return unknownView(result, bulk);
         },
         hasBulk: Boolean(bulk),
@@ -315,7 +376,9 @@ function renderExplorer(stem) {
             if (!color || color === "var(--series-other)") color = "var(--ink)";
             cellTypeSC(panel, { sc: state.sc, cellType: name, markers: view.genes.map((g) => g.gene), color, onGene: showGene, fileStem: stem });
         },
-        onUnknown: () => unknownSC(),
+        onUnknown: (panel, view, showGene) => unknownSC(panel, state.scLoading
+            ? { scError: "Reading the single-cell file… (progress under Files, above)" }
+            : { sc: state.sc, genes: view.genes.map((g) => g.gene), onGene: showGene, fileStem: stem }),
         onGene: (panel, gene, isCurrent, auto) => geneSC(panel, { sc: state.sc, gene, auto, fileStem: stem }),
     });
 }

@@ -27,7 +27,29 @@ them. There is no server code, database or account: the site is plain static fil
    a subset of 2,834 of its cells, up to 400 per cell type).
 
 Bulk samples' fractions are shown as stacked bars and, per cell type, as a box plot with every
-sample as a dot.
+sample as a dot. Below them, the signature overview shows the most specific marker genes of
+every cell type side by side, in the pseudo-bulk reference or, with the single-cell file, as a
+dot plot; click a gene to explore it.
+
+Large cohorts (e.g. TCGA, thousands of samples) work too. Above 120 samples the bar chart
+shows an overview strip of all samples and 100 of them as bars below it (drag on the strip or
+use the slider), sorted as in the file, grouped by each sample's main cell type or by any cell
+type, and a sample can be found by name. The box plot then shows each cell type's
+distribution instead of thousands of dots, and the scatter plots use small dots. Bulk tables
+are read as a stream, so a table of several GB is never in memory as a whole: when it has more
+than 30 million values, only the marker and unknown-content genes are kept and any other gene
+is read from the file again when you look it up (a few seconds). Result files are read in a
+web worker that reads only the parts it needs; the per-sample leftovers (`unkn_bulk_err`) of
+a large result are kept for the marker and unknown-content genes. A synthetic 10,000-sample
+cohort with a 334 MB bulk table opens in about 10 seconds
+(`python scripts/make_large_example.py`).
+
+The unknown content (the part of each sample the reference doesn't explain) has its own tab: its
+share per sample; the genes rectanglepy found to follow it (`unkn_gene_corr`), with their
+expression in the reference's cell types on one scale, to see whether any reference cell type
+makes them or whether cells are missing from the reference; and per gene its leftover in every
+sample (bulk minus reconstructed, `unkn_bulk_err`) against the unknown content. These come from
+the result file, so they need no bulk table.
 
 Everything can be exported: fractions, marker gene tables and per-sample values as CSV, and
 every figure as SVG or PNG.
@@ -63,7 +85,8 @@ load from `file://`):
 npm start
 ```
 
-then open <http://localhost:8010>. Run the tests (Node 18 or newer):
+then open <http://localhost:8010> (`scripts/serve.py` tells the browser to check for newer files on
+every load, so it never mixes new and old modules while you edit). Run the tests (Node 18 or newer):
 
 ```bash
 npm test
@@ -81,16 +104,16 @@ version, change it in `package.json` and the footer in `public/index.html` and a
 |---|---|
 | `public/index.html` | The page: start screen, analysis view, explorer template |
 | `public/js/app.js` | Opening files, rendering, exports of the fractions |
-| `public/js/result.js` | Reads result files (`rectangle-result` format, version 1) with h5wasm |
-| `public/js/bulk.js` | Reads bulk tables |
+| `public/js/result.js`, `public/js/result-worker.js` | Reads result files (`rectangle-result` format, version 1) with h5wasm in a web worker |
+| `public/js/bulk.js` | Reads bulk tables as a stream |
 | `public/js/explore.js` | Explorer calculations: marker specificity, correlations, marker scores |
-| `public/js/explorer.js`, `public/js/fraction-chart.js`, `public/js/boxplot.js` | Charts (plain SVG) |
+| `public/js/explorer.js`, `public/js/fraction-chart.js`, `public/js/boxplot.js`, `public/js/signature-overview.js` | Charts (plain SVG; the fraction overview strip is a canvas) |
 | `public/js/sc-worker.js`, `public/js/sc.js` | Reads single-cell `.h5ad` files in a web worker |
 | `public/js/sc-views.js`, `public/js/scplots.js` | UMAP (canvas) and dot plot |
 | `public/js/exports.js` | CSV and SVG/PNG exports |
 | `public/js/theme.js` | Light/dark theme, file drop zones |
 | `public/example/` | The example result, bulk table and single-cell reference |
-| `scripts/` | Make the single-cell example and the test fixtures (need scanpy) |
+| `scripts/` | Make the single-cell example, the test fixtures (need scanpy) and a large synthetic cohort |
 | `tests/` | Tests for the readers and the explorer calculations |
 
 ### Result file format
@@ -98,7 +121,9 @@ version, change it in `package.json` and the footer in `public/index.html` and a
 The explorer reads the HDF5 files written by `rectanglepy.write_result` (format
 `rectangle-result`, version 1, documented in `rectanglepy/result_file.py`). The tests read an
 example written by rectanglepy and compare the explorer's numbers with the Python implementation
-(`tests/expected/`). When rectanglepy writes a new format version, add it to
+(`tests/expected/`); the unknown-content values the Python implementation doesn't compute are
+checked against the result file itself (`python scripts/make_unknown_test_data.py`). When
+rectanglepy writes a new format version, add it to
 `SUPPORTED_FORMAT_VERSIONS` in `public/js/result.js` and update the example and the expected values.
 
 ## Licence
