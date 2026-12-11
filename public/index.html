@@ -149,7 +149,7 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
             </div>
         </div>
 
-        <div class="detail-grid">
+        <div class="detail-grid charts-grid">
             <figure class="figure" data-fractions-figure>
                 <div class="figure-plot">
                     <svg viewBox="0 0 520 240" role="img" aria-label="Stacked bars of estimated cell-type fractions for each sample"></svg>
@@ -176,7 +176,11 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
                         </table>
                     </div>
                 </details>
+            </div>
+        </div>
 
+        <div class="info-grid">
+            <div>
                 <h2 class="section-title">Files</h2>
                 <dl class="kv" data-files></dl>
                 <div class="bulk-add">
@@ -185,25 +189,24 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
                         <input type="file" accept=".csv,.tsv,.txt,.gz" data-bulk-add>
                     </label>
                     <span class="open-status" data-bulk-status aria-live="polite"></span>
-                </div>
-                <div class="alert alert-error" role="alert" data-bulk-error hidden></div>
-                <div class="bulk-add">
                     <label class="btn btn-ghost btn-sm file-button">
                         <span data-sc-add-label>Add single-cell reference</span>
                         <input type="file" accept=".h5ad,.h5" data-sc-add>
                     </label>
                     <span class="open-status" data-sc-status aria-live="polite"></span>
                 </div>
+                <div class="alert alert-error" role="alert" data-bulk-error hidden></div>
+
                 <div class="field sc-column-field" data-sc-column-field hidden>
                     <label for="sc-column">Cell types in the single-cell file</label>
                     <select id="sc-column" data-sc-column></select>
                 </div>
                 <div class="alert alert-error" role="alert" data-sc-error hidden></div>
+            </div>
 
-                <div data-parameters-block hidden>
-                    <h2 class="section-title">Parameters</h2>
-                    <dl class="kv" data-parameters></dl>
-                </div>
+            <div data-parameters-block hidden>
+                <h2 class="section-title">Parameters</h2>
+                <dl class="kv" data-parameters></dl>
             </div>
         </div>
 
@@ -302,7 +305,7 @@ sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) f
             <img class="on-light" src="img/finotello-lab-logo-dark.svg" alt="Finotello Lab" width="110" height="22">
         </a>
         <span>Runs in your browser · no data transferred</span>
-        <span class="footer-version" title="Explorer version and commit">v0.2.0 · <span data-commit>dev</span></span>
+        <span class="footer-version" title="Explorer version and commit">v0.2.1 · <span data-commit>dev</span></span>
         <nav class="footer-links" aria-label="Footer">
             <a href="https://rectanglepy.readthedocs.io/" target="_blank" rel="noopener">Docs</a>
             <a href="https://github.com/ComputationalBiomedicineGroup/Rectangle" target="_blank" rel="noopener">GitHub</a>

@@ -3,6 +3,11 @@
 The version is in `package.json` and the page footer (`public/index.html`); a test checks they
 match and that this file has an entry for it. The deployed page also shows the commit.
 
+## 0.2.1 – 2026-12-11
+
+- The two fraction charts side by side, files and parameters in a row below them, so the
+  page has no large empty area on wide screens.
+
 ## 0.2.0 – 2026-12-11
 
 - Fractions per cell type as a box plot with every sample as a dot; the table is still there.

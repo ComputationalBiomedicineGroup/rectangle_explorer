@@ -73,3 +73,11 @@
 
 .footer-version { font-family: var(--font-mono); font-size: .75rem; color: var(--faint); }
 .footer-version a { color: inherit; }
+
+/* Analysis layout: the two charts side by side, files and parameters in a row below */
+.charts-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.info-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: start; margin-top: 48px; }
+.info-grid .section-title { margin-top: 0; }
+@media (max-width: 900px) {
+    .charts-grid, .info-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+}
