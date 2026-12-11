@@ -229,6 +229,15 @@ test("the security policy allows the inline theme script and blocks other sites"
     assert(/default-src 'self'/.test(policy) && /form-action 'none'/.test(policy), "default-src/form-action changed");
 });
 
+test("the version is the same in package.json, the page and the changelog", () => {
+    const { version } = JSON.parse(readFileSync(here("../package.json"), "utf8"));
+    const html = readFileSync(here("../public/index.html"), "utf8");
+    assert(/^\d+\.\d+\.\d+$/.test(version), `package.json version ${version}`);
+    assert(html.includes(`v${version} · <span data-commit>dev</span>`), `the footer doesn't show v${version} (with the commit placeholder the deploy fills in)`);
+    assert(readFileSync(here("../CHANGELOG.md"), "utf8").includes(`## ${version} `), `CHANGELOG.md has no entry for ${version}`);
+    return `v${version}`;
+});
+
 // Single-cell reader (sc-worker.js, run here without a worker) ------------------------------
 //
 // Expected values come from scanpy on the same files (scripts/make_sc_test_data.py).

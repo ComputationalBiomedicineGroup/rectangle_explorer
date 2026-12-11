@@ -70,6 +70,9 @@ npm test
 ```
 
 Pushes to `main` are tested and published to GitHub Pages by `.github/workflows/pages.yml`.
+The page footer shows the version and, on the published page, the commit. To release a new
+version, change it in `package.json` and the footer in `public/index.html` and add an entry to
+`CHANGELOG.md` (the tests check that the three agree).
 
 | Path | What it is |
 |---|---|

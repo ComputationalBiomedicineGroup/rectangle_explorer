@@ -70,3 +70,6 @@
 .figure-plot .axis text.is-selected { fill: var(--ink); font-weight: 600; }
 .figure-plot rect.cell { cursor: pointer; }
 .sc-column-field { margin-top: 12px; max-width: 320px; }
+
+.footer-version { font-family: var(--font-mono); font-size: .75rem; color: var(--faint); }
+.footer-version a { color: inherit; }
