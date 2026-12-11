@@ -29,6 +29,15 @@ every figure as SVG or PNG.
 The bulk table can be CSV, TSV or semicolon-separated, optionally gzip-compressed, with genes
 × samples or samples × genes. It must contain every sample of the result.
 
+## Privacy
+
+No data is transferred. The page is static files with no server program behind it; the
+browser reads the chosen files and computes everything locally. A Content-Security-Policy in
+`public/index.html` only lets the page load its own files and connect to its own site, so it
+can't send data elsewhere, and a test (`npm test`) checks that the policy stays that way. The
+policy allows the inline theme script by its hash: when changing that script, run the tests,
+which print the new hash.
+
 ## Development
 
 No build step and no dependencies. Serve `public/` with any static server (ES modules don't

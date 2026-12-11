@@ -3,7 +3,11 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Explore Rectangle cell-type deconvolution results in your browser. Your files are never uploaded.">
+    <!-- Security policy: the page may only load its own files and connect to its own site, so it
+         can't send data anywhere else. The hash allows the inline theme script below; update it
+         when that script changes (see README). 'wasm-unsafe-eval' lets h5wasm compile WebAssembly. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8X4/h0iI8lChH9QkdlJaLk8mqTZ80PJmGl+K5Jnr1mE=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="description" content="Explore Rectangle cell-type deconvolution results in your browser. No data is transferred: your files never leave your computer.">
     <meta name="theme-color" content="#0b0920">
     <script>
         // Theme before first paint: the visitor's choice, else the system setting (see theme.js).
@@ -59,7 +63,13 @@
             <span class="label">Rectangle explorer</span>
             <h1>Explore a deconvolution result</h1>
             <p class="lead">See the cell-type fractions Rectangle estimated, the signature genes behind each cell type and how they follow the fractions in your bulk samples.</p>
-            <p class="privacy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Your files are read by this page in your browser. They are never uploaded.</p>
+            <div class="privacy">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <div>
+                    <strong>No data is transferred.</strong>
+                    Your files are opened in this browser and never leave your computer, so the explorer is safe to use with sensitive data, such as patient samples. <a href="#privacy">How this works</a>
+                </div>
+            </div>
         </div>
 
         <form class="form open-form" data-open-form novalidate>
@@ -102,6 +112,15 @@ estimations, signature_result = rectangle.rectangle(sc_adata, bulks)
 rectangle.write_result("my_analysis.rect.h5", estimations, signature_result)
 bulks.to_csv("my_bulks.csv")</code></pre>
             <p class="muted">The example is the Finotello et al. 2019 PBMC bulks (9 samples) deconvolved with the Hao et al. 2021 single-cell reference (11 cell types).</p>
+
+            <h2 class="section-title" id="privacy">Privacy</h2>
+            <ul class="privacy-points">
+                <li><strong>Nothing to send data to.</strong> The explorer is a set of static files. There is no server program, database or account that could receive your data.</li>
+                <li><strong>Everything happens on your computer.</strong> Your browser reads the files you choose and computes the figures, tables and exports locally. Downloads are created in the browser too.</li>
+                <li><strong>Blocked by the browser.</strong> The page's security policy only allows it to load its own files and forbids connections to any other site. Once loaded, it also works offline.</li>
+                <li><strong>You can check it.</strong> Open your browser's developer tools, go to the Network tab and open a file: no request carries your data.</li>
+            </ul>
+            <p class="muted">GitHub Pages, which hosts the page, sees that the page was visited, as any website does, but never your files.</p>
         </div>
     </section>
 
@@ -232,7 +251,7 @@ bulks.to_csv("my_bulks.csv")</code></pre>
             <img class="on-dark" src="img/finotello-lab-logo.svg" alt="Finotello Lab" width="110" height="22">
             <img class="on-light" src="img/finotello-lab-logo-dark.svg" alt="Finotello Lab" width="110" height="22">
         </a>
-        <span>Runs in your browser · no uploads</span>
+        <span>Runs in your browser · no data transferred</span>
         <nav class="footer-links" aria-label="Footer">
             <a href="https://rectanglepy.readthedocs.io/" target="_blank" rel="noopener">Docs</a>
             <a href="https://github.com/ComputationalBiomedicineGroup/Rectangle" target="_blank" rel="noopener">GitHub</a>

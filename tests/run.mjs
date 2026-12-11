@@ -213,6 +213,22 @@ test("CSV export quotes text and leaves missing values empty", async () => {
     equal(out, 'gene,value\n"A,B",1.5\n"say ""hi""",\nC,\n', "csv:");
 });
 
+// Page ----------------------------------------------------------------------------------------
+
+test("the security policy allows the inline theme script and blocks other sites", async () => {
+    const { createHash } = await import("node:crypto");
+    const html = readFileSync(here("../public/index.html"), "utf8");
+    const policy = (html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/) || [])[1];
+    assert(policy, "no Content-Security-Policy in index.html");
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    for (const body of scripts) {
+        const hash = `'sha256-${createHash("sha256").update(body).digest("base64")}'`;
+        assert(policy.includes(hash), `inline script not allowed: put ${hash} in script-src`);
+    }
+    assert(/connect-src 'self'(;|$)/.test(policy), "connect-src must stay 'self'");
+    assert(/default-src 'self'/.test(policy) && /form-action 'none'/.test(policy), "default-src/form-action changed");
+});
+
 // Run -----------------------------------------------------------------------------------------
 
 let failed = 0;

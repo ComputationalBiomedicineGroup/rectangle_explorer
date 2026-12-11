@@ -4,7 +4,7 @@
 
    All text from the files goes into the page with textContent. */
 
-import { readResult } from "./result.js";
+import { loadHDF5, readResult } from "./result.js";
 import { readBulk } from "./bulk.js";
 import { cellTypeView, geneView, unknownView } from "./explore.js";
 import { drawFractionChart } from "./fraction-chart.js";
@@ -23,6 +23,7 @@ const views = { start: $('[data-view="start"]'), analysis: $('[data-view="analys
 const state = { result: null, bulk: null };
 
 initDropzones();
+loadHDF5().catch(() => { /* reported when a file is opened */ });
 
 // Opening files ---------------------------------------------------------------------------
 

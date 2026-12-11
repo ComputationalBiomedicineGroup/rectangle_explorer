@@ -11,7 +11,19 @@
    leaves the computer. Only the parts the explorer needs are kept; the file is then
    released. Errors are thrown as ResultError with a message that can be shown as is. */
 
-import * as h5wasm from "./vendor/h5wasm/hdf5_hl.js";
+// h5wasm (about 4 MB) is loaded on demand, so the page responds before it has arrived.
+let h5wasm = null;
+let loading = null;
+
+/** Load h5wasm; called early in the background by app.js and awaited before reading a file. */
+export function loadHDF5() {
+    loading ??= import("./vendor/h5wasm/hdf5_hl.js").then(async (module) => {
+        await module.ready;
+        h5wasm = module;
+        return module;
+    });
+    return loading;
+}
 
 export const FORMAT_NAME = "rectangle-result";
 export const SUPPORTED_FORMAT_VERSIONS = ["1"];
@@ -25,7 +37,13 @@ let counter = 0;
 /** Read a result file from its bytes (Uint8Array). Returns the analysis model used by the page. */
 export async function readResult(bytes, filename) {
     if (!isHDF5(bytes)) throw new ResultError("This is not an HDF5 file. Please choose a Rectangle result (.rect.h5).");
-    const Module = await h5wasm.ready;
+    let Module;
+    try {
+        Module = await (await loadHDF5()).ready;
+    } catch (err) {
+        loading = null;  // allow a retry, e.g. after a dropped connection
+        throw new ResultError("The HDF5 reader could not be loaded. Please check your connection and try again.");
+    }
     const path = `/result-${++counter}.h5`;
     Module.FS.writeFile(path, bytes);
     let file;
