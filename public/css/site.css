@@ -1,0 +1,42 @@
+/* Rectangle explorer (static site): additions to base.css, which is shared with the web app. */
+
+/* Header: no sign-in, so the nav stays visible on small screens. */
+.main-nav-static { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+@media (max-width: 880px) {
+    .main-nav-static { position: static; display: flex; flex-direction: row; padding: 0; background: none; border: 0; }
+    .main-nav-static .nav-links { flex-direction: row; }
+    .main-nav-static .nav-links a { padding: 6px 8px; }
+}
+
+/* Start */
+.start-head { max-width: 720px; margin-bottom: 40px; }
+.start-head .label { display: block; margin-bottom: 12px; }
+.start-head h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 0 0 16px; }
+.lead { font-size: 1.05rem; color: var(--text); margin: 0 0 20px; }
+.privacy { display: flex; align-items: center; gap: 10px; margin: 0; font-size: .9rem; color: var(--success); }
+.privacy svg { width: 18px; height: 18px; flex-shrink: 0; }
+
+.open-form { max-width: 960px; }
+.open-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+@media (max-width: 720px) { .open-grid { grid-template-columns: minmax(0, 1fr); } }
+.optional { color: var(--faint); font-size: .78rem; margin-left: 6px; }
+.open-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.open-status { font-size: .85rem; color: var(--muted); }
+
+.howto { max-width: 720px; margin-top: 16px; }
+.howto p { font-size: .9rem; }
+.howto pre {
+    margin: 16px 0; padding: 16px 18px; overflow-x: auto;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    font-size: .85rem; line-height: 1.6; color: var(--text);
+}
+
+/* Analysis */
+.bulk-add { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.bulk-add + .alert { margin-top: 12px; }
+.file-button { position: relative; overflow: hidden; cursor: pointer; }
+.file-button input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+/* Exports */
+.figure-exports, .table-exports { display: flex; justify-content: flex-end; gap: 14px; margin-top: 8px; font-size: .78rem; }
+.figure-exports .link-button, .table-exports .link-button { font-size: .78rem; }

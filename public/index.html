@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Explore Rectangle cell-type deconvolution results in your browser. Your files are never uploaded.">
+    <meta name="theme-color" content="#0b0920">
+    <script>
+        // Theme before first paint: the visitor's choice, else the system setting (see theme.js).
+        (function () {
+            var stored = null;
+            try { stored = localStorage.getItem("theme"); } catch (e) {}
+            var theme = stored === "light" || stored === "dark" ? stored
+                : (window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+            document.documentElement.dataset.theme = theme;
+            document.querySelector('meta[name="theme-color"]').content = theme === "light" ? "#fbfbfe" : "#0b0920";
+        })();
+    </script>
+    <title>Rectangle explorer</title>
+    <link rel="icon" type="image/svg+xml" href="img/favicon.svg">
+    <link rel="preload" href="fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="css/fonts.css">
+    <link rel="stylesheet" href="css/base.css">
+    <link rel="stylesheet" href="css/site.css">
+    <script type="module" src="js/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+    <div class="container header-inner">
+        <a class="brand" href="./" aria-label="Rectangle explorer, start">
+            <img class="brand-logo on-dark" src="img/rectangle-logo-white.svg" alt="Rectangle" width="128" height="45">
+            <img class="brand-logo on-light" src="img/rectangle-logo.svg" alt="Rectangle" width="128" height="45">
+        </a>
+        <a class="lab-badge" href="https://finotellolab.org/" target="_blank" rel="noopener">
+            <span class="lab-badge-by">by</span>
+            <img class="on-dark" src="img/finotello-lab-logo.svg" alt="Finotello Lab" width="100" height="20">
+            <img class="on-light" src="img/finotello-lab-logo-dark.svg" alt="Finotello Lab" width="100" height="20">
+        </a>
+        <nav class="main-nav main-nav-static" aria-label="Main">
+            <ul class="nav-links">
+                <li><a href="https://rectanglepy.readthedocs.io/" target="_blank" rel="noopener">Docs</a></li>
+                <li><a href="https://github.com/ComputationalBiomedicineGroup/Rectangle" target="_blank" rel="noopener">GitHub</a></li>
+            </ul>
+            <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch theme" title="Switch theme">
+                <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+                <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+            </button>
+        </nav>
+    </div>
+</header>
+
+<main id="main" class="site-main">
+
+    <!-- Start: choose files -->
+    <section class="container page" data-view="start">
+        <div class="start-head">
+            <span class="label">Rectangle explorer</span>
+            <h1>Explore a deconvolution result</h1>
+            <p class="lead">See the cell-type fractions Rectangle estimated, the signature genes behind each cell type and how they follow the fractions in your bulk samples.</p>
+            <p class="privacy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Your files are read by this page in your browser. They are never uploaded.</p>
+        </div>
+
+        <form class="form open-form" data-open-form novalidate>
+            <div class="open-grid">
+                <div class="field">
+                    <label for="result-file">Result file</label>
+                    <div class="dropzone">
+                        <input id="result-file" type="file" accept=".h5,.hdf5" data-result-input>
+                        <span class="dropzone-title">Drop a file here or click to choose</span>
+                        <span class="dropzone-hint">Rectangle result · .rect.h5</span>
+                        <span class="dropzone-file" aria-live="polite"></span>
+                    </div>
+                    <div class="field-help">Saved with <code>rectanglepy.write_result</code>, including the signature.</div>
+                </div>
+                <div class="field">
+                    <label for="bulk-file">Bulk expression <span class="optional">optional</span></label>
+                    <div class="dropzone">
+                        <input id="bulk-file" type="file" accept=".csv,.tsv,.txt,.gz" data-bulk-input>
+                        <span class="dropzone-title">Drop a table here or click to choose</span>
+                        <span class="dropzone-hint">.csv · .tsv · .gz</span>
+                        <span class="dropzone-file" aria-live="polite"></span>
+                    </div>
+                    <div class="field-help">The bulk table you deconvolved (e.g. TPM), genes × samples or samples × genes.</div>
+                </div>
+            </div>
+            <div class="alert alert-error" role="alert" data-open-error hidden></div>
+            <div class="open-actions">
+                <button type="submit" class="btn btn-primary" data-open-button>Open</button>
+                <button type="button" class="btn btn-ghost" data-example>Try the example</button>
+                <span class="open-status" data-open-status aria-live="polite"></span>
+            </div>
+        </form>
+
+        <div class="howto">
+            <h2 class="section-title">Making the files</h2>
+            <p class="muted">After running Rectangle in Python, save the result, and the bulk table if you want to see gene expression across samples:</p>
+            <pre><code>import rectanglepy as rectangle
+
+estimations, signature_result = rectangle.rectangle(sc_adata, bulks)
+rectangle.write_result("my_analysis.rect.h5", estimations, signature_result)
+bulks.to_csv("my_bulks.csv")</code></pre>
+            <p class="muted">The example is the Finotello et al. 2019 PBMC bulks (9 samples) deconvolved with the Hao et al. 2021 single-cell reference (11 cell types).</p>
+        </div>
+    </section>
+
+    <!-- Analysis -->
+    <section class="container page" data-view="analysis" hidden>
+        <div class="page-head">
+            <div>
+                <span class="label">Rectangle explorer /</span>
+                <h1 data-analysis-name></h1>
+                <div class="meta" data-analysis-meta></div>
+            </div>
+            <div class="page-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-export-fractions>Fractions (CSV)</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-open-other>Open other files</button>
+            </div>
+        </div>
+
+        <div class="detail-grid">
+            <figure class="figure" data-fractions-figure>
+                <div class="figure-plot">
+                    <svg viewBox="0 0 520 240" role="img" aria-label="Stacked bars of estimated cell-type fractions for each sample"></svg>
+                    <div class="tooltip" role="presentation"></div>
+                </div>
+                <ul class="legend"></ul>
+                <figcaption class="figure-caption">Estimated cell-type fractions per sample.</figcaption>
+            </figure>
+
+            <div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead><tr><th>Cell type</th><th class="num">Mean</th><th class="num">Min</th><th class="num">Max</th></tr></thead>
+                        <tbody data-summary></tbody>
+                    </table>
+                </div>
+
+                <h2 class="section-title">Files</h2>
+                <dl class="kv" data-files></dl>
+                <div class="bulk-add">
+                    <label class="btn btn-ghost btn-sm file-button">
+                        <span data-bulk-add-label>Add bulk expression</span>
+                        <input type="file" accept=".csv,.tsv,.txt,.gz" data-bulk-add>
+                    </label>
+                    <span class="open-status" data-bulk-status aria-live="polite"></span>
+                </div>
+                <div class="alert alert-error" role="alert" data-bulk-error hidden></div>
+
+                <div data-parameters-block hidden>
+                    <h2 class="section-title">Parameters</h2>
+                    <dl class="kv" data-parameters></dl>
+                </div>
+            </div>
+        </div>
+
+        <div data-explore-slot></div>
+    </section>
+</main>
+
+<template id="explore-template">
+    <section class="explore">
+        <div class="explore-head">
+            <div>
+                <h2>Explore</h2>
+                <p class="muted" data-explore-intro></p>
+            </div>
+            <form class="gene-lookup" data-gene-lookup>
+                <label for="gene-lookup" class="visually-hidden">Look up a gene</label>
+                <input id="gene-lookup" type="search" placeholder="Look up a gene, e.g. CD8A" autocomplete="off" spellcheck="false">
+                <button type="submit" class="btn btn-ghost btn-sm">Show</button>
+            </form>
+        </div>
+
+        <div class="tab-list" role="tablist" aria-label="Cell types" data-tabs></div>
+
+        <div class="explore-grid">
+            <div class="explore-panel" data-panel="cell-type" hidden>
+                <h3 data-title></h3>
+                <p class="explore-facts" data-facts></p>
+                <p class="explore-status" data-status hidden></p>
+                <figure class="figure">
+                    <div data-chart="heatmap"></div>
+                    <div class="ramp-legend"><span>low</span><span class="ramp" data-ramp-legend></span><span>high</span></div>
+                    <figcaption class="figure-caption">Marker genes (rows) in the single-cell reference: pseudo-bulk expression per cell type, relative to each gene's highest cell type. Click a gene for details.</figcaption>
+                </figure>
+                <div class="table-wrap" data-table></div>
+                <div class="table-exports"><button type="button" class="link-button" data-export="cell-type">Download table (CSV)</button></div>
+                <figure class="figure" data-score hidden>
+                    <div data-chart="score"></div>
+                    <figcaption class="figure-caption"></figcaption>
+                </figure>
+            </div>
+
+            <div class="explore-panel" data-panel="unknown" hidden>
+                <h3>Unknown content</h3>
+                <p class="explore-facts">Cells not represented in the reference show up as unknown content. These genes best follow it across samples, which hints at what is missing.</p>
+                <p class="explore-status" data-status hidden></p>
+                <div class="table-wrap" data-table></div>
+                <div class="table-exports"><button type="button" class="link-button" data-export="unknown">Download table (CSV)</button></div>
+            </div>
+
+            <div class="explore-panel" data-panel="gene" hidden>
+                <h3 data-title></h3>
+                <p class="explore-facts" data-facts></p>
+                <p class="explore-status" data-status hidden></p>
+                <div class="field compare-field">
+                    <label for="compare-with">Compare with the fraction of</label>
+                    <select id="compare-with" data-compare></select>
+                </div>
+                <figure class="figure" data-bulk hidden>
+                    <div data-chart="bulk"></div>
+                    <figcaption class="figure-caption"></figcaption>
+                </figure>
+                <div class="explore-empty" data-bulk-missing hidden><p></p></div>
+                <figure class="figure" data-reference hidden>
+                    <div data-chart="reference"></div>
+                    <figcaption class="figure-caption"></figcaption>
+                </figure>
+                <div class="table-exports"><button type="button" class="link-button" data-export="gene">Download samples (CSV)</button></div>
+            </div>
+        </div>
+    </section>
+</template>
+
+<footer class="site-footer">
+    <div class="container footer-inner">
+        <img class="on-dark" src="img/rectangle-logo-white.svg" alt="Rectangle" width="63" height="22">
+        <img class="on-light" src="img/rectangle-logo.svg" alt="Rectangle" width="63" height="22">
+        <a href="https://finotellolab.org/" target="_blank" rel="noopener">
+            <img class="on-dark" src="img/finotello-lab-logo.svg" alt="Finotello Lab" width="110" height="22">
+            <img class="on-light" src="img/finotello-lab-logo-dark.svg" alt="Finotello Lab" width="110" height="22">
+        </a>
+        <span>Runs in your browser · no uploads</span>
+        <nav class="footer-links" aria-label="Footer">
+            <a href="https://rectanglepy.readthedocs.io/" target="_blank" rel="noopener">Docs</a>
+            <a href="https://github.com/ComputationalBiomedicineGroup/Rectangle" target="_blank" rel="noopener">GitHub</a>
+            <a href="https://finotellolab.org/" target="_blank" rel="noopener">Finotello Lab</a>
+        </nav>
+    </div>
+</footer>
+</body>
+</html>

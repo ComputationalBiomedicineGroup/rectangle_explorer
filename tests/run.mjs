@@ -1,0 +1,229 @@
+// Tests for the file readers and the explorer calculations: `npm test` (Node 18+; 16 works without the .gz test).
+//
+// - The example result was written by rectanglepy.write_result (format version 1). If the format
+//   changes, regenerate public/example/ with rectanglepy and tests/expected/ (see tests/expected/README.md).
+// - The expected explorer values come from the Python implementation (rectangle_django's
+//   analyses/explore.py) on the same files, so the two must agree.
+
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { fileURLToPath } from "node:url";
+import * as h5wasm from "../public/js/vendor/h5wasm/hdf5_hl.js";
+import { readResult, ResultError } from "../public/js/result.js";
+import { readBulk, BulkError } from "../public/js/bulk.js";
+import { cellTypeView, geneView, unknownView, ExploreError } from "../public/js/explore.js";
+import { csv } from "../public/js/exports.js";
+
+const here = (path) => fileURLToPath(new URL(path, import.meta.url));
+const EXAMPLE_RESULT = new Uint8Array(readFileSync(here("../public/example/finotello_hao.rect.h5")));
+const EXAMPLE_BULK_GZ = new Uint8Array(readFileSync(here("../public/example/finotello_bulks_tpm.csv.gz")));
+const EXAMPLE_BULK = new Uint8Array(gunzipSync(EXAMPLE_BULK_GZ));
+const EXPECTED = JSON.parse(readFileSync(here("expected/finotello_hao.json"), "utf8"));
+const text = (s) => new TextEncoder().encode(s);
+
+// Minimal runner -----------------------------------------------------------------------------
+
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+
+function assert(condition, message) {
+    if (!condition) throw new Error(message);
+}
+
+function equal(actual, expected, message = "") {
+    if (actual !== expected) throw new Error(`${message} expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+async function rejects(promise, type, pattern) {
+    try {
+        await promise;
+    } catch (err) {
+        assert(err instanceof type, `expected ${type.name}, got ${err.constructor.name}: ${err.message}`);
+        assert(pattern.test(err.message), `message ${JSON.stringify(err.message)} doesn't match ${pattern}`);
+        return;
+    }
+    throw new Error(`expected ${type.name}, but nothing was thrown`);
+}
+
+/** Compare a computed view with the expected one: numbers within 1e-3 (Python rounds to 4 digits). */
+function compare(actual, expected, path, problems) {
+    if (typeof expected === "number" || typeof actual === "number") {
+        if (typeof expected !== "number" || typeof actual !== "number") {
+            if ((actual ?? null) !== (expected ?? null)) problems.push(`${path}: got ${actual}, expected ${expected}`);
+        } else if (Math.abs(actual - expected) > 1e-3 + 1e-4 * Math.abs(expected)) {
+            problems.push(`${path}: got ${actual}, expected ${expected}`);
+        }
+    } else if (Array.isArray(expected)) {
+        if (!Array.isArray(actual) || actual.length !== expected.length) {
+            problems.push(`${path}: length ${actual && actual.length}, expected ${expected.length}`);
+            return;
+        }
+        expected.forEach((v, i) => compare(actual[i], v, `${path}[${i}]`, problems));
+    } else if (expected && typeof expected === "object") {
+        Object.keys(expected).forEach((k) => compare(actual ? actual[k] : undefined, expected[k], `${path}.${k}`, problems));
+        Object.keys(actual || {}).forEach((k) => { if (!(k in expected)) problems.push(`${path}.${k}: unexpected`); });
+    } else if ((actual ?? null) !== (expected ?? null)) {
+        problems.push(`${path}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
+    }
+}
+
+/** Write a small HDF5 file with h5wasm and return its bytes. */
+async function makeHDF5(build) {
+    const Module = await h5wasm.ready;
+    const path = `/test-${Math.random().toString(36).slice(2)}.h5`;
+    const f = new h5wasm.File(path, "w");
+    build(f);
+    f.close();
+    const bytes = Module.FS.readFile(path);
+    Module.FS.unlink(path);
+    return bytes;
+}
+
+// Result file --------------------------------------------------------------------------------
+
+let example;  // read once, used by the explorer tests
+
+test("reads the example result", async () => {
+    example = await readResult(EXAMPLE_RESULT, "finotello_hao.rect.h5");
+    equal(example.formatVersion, "1", "format version:");
+    equal(example.samples.length, 9, "samples:");
+    equal(example.cellTypes.length, 12, "cell types:");
+    equal(example.cellTypes.at(-1), "Unknown", "last cell type:");
+    example.fractions.forEach((row, i) => assert(Math.abs(row.reduce((a, b) => a + b, 0) - 1) < 0.01, `sample ${i} doesn't sum to 1`));
+    equal(example.parameters.cell_type_col, "cell_type", "parameters.cell_type_col:");
+    equal(example.parameters["advanced_parameters.number_of_bootstraps"], 20, "nested parameter:");
+    const sig = example.signature;
+    assert(sig && sig.markers && sig.reference && sig.bias && sig.unknownCorr, "signature parts missing");
+    equal(sig.markers.get("B cells").length, 45, "B cell markers:");
+});
+
+test("rejects a file that isn't HDF5", () =>
+    rejects(readResult(text("gene,a\nX,1\n"), "x.h5"), ResultError, /not an HDF5 file/));
+
+test("rejects a truncated result", async () => {
+    const log = console.error;
+    console.error = () => {};  // the reader logs the HDF5 library's error for debugging
+    try {
+        await rejects(readResult(EXAMPLE_RESULT.slice(0, 100_000), "x.h5"), ResultError, /damaged or incomplete/);
+    } finally {
+        console.error = log;
+    }
+});
+
+test("rejects an HDF5 file that isn't a Rectangle result", async () => {
+    const bytes = await makeHDF5((f) => f.create_dataset({ name: "values", data: [1, 2, 3] }));
+    await rejects(readResult(bytes, "x.h5"), ResultError, /not a Rectangle result/);
+});
+
+test("rejects a newer format version", async () => {
+    const bytes = await makeHDF5((f) => {
+        f.create_attribute("format", "rectangle-result");
+        f.create_attribute("format_version", "2");
+    });
+    await rejects(readResult(bytes, "x.h5"), ResultError, /Unsupported result format version "2"/);
+});
+
+// Explorer (against the Python implementation) ------------------------------------------------
+
+test("explorer matches the Python implementation", async () => {
+    const bulk = await readBulk(EXAMPLE_BULK, "bulk.csv", example.samples);
+    const problems = [];
+    let views = 0;
+    for (const [cellType, expected] of Object.entries(EXPECTED.cell_types)) {
+        compare(cellTypeView(example, bulk, cellType), expected, `cellType[${cellType}]`, problems);
+        views++;
+    }
+    compare(unknownView(example, bulk), EXPECTED.unknown, "unknown", problems);
+    for (const [gene, expected] of Object.entries(EXPECTED.genes)) {
+        let actual;
+        try {
+            actual = geneView(example, bulk, gene);
+        } catch (err) {
+            assert(err instanceof ExploreError, `gene ${gene}: ${err}`);
+            actual = { error: err.message };
+        }
+        compare(actual, expected, `gene[${gene}]`, problems);
+        views++;
+    }
+    assert(views === 18, `expected 18 views, compared ${views}`);
+    assert(!problems.length, `${problems.length} differences:\n  ${problems.slice(0, 10).join("\n  ")}`);
+});
+
+test("explorer without bulk data", () => {
+    const view = cellTypeView(example, null, "T cells CD8");
+    equal(view.has_bulk, false, "has_bulk:");
+    assert(!("score" in view), "score without bulk");
+    assert(view.genes.every((g) => !("r" in g)), "r without bulk");
+});
+
+test("explorer explains a result without signature", () => {
+    assert(throws(() => cellTypeView({ ...example, signature: null }, null, "B cells"), /include_signature=False/), "no message");
+});
+
+function throws(fn, pattern) {
+    try {
+        fn();
+    } catch (err) {
+        return pattern.test(err.message);
+    }
+    return false;
+}
+
+// Bulk table ----------------------------------------------------------------------------------
+
+const SAMPLES = ["S1", "S2", "S3"];
+
+test("reads genes × samples and samples × genes alike", async () => {
+    const a = await readBulk(text(",S1,S2,S3,extra\nCD8A,1,2,3,9\nMS4A1,0,5.5,,9\n"), "a.csv", SAMPLES);
+    const b = await readBulk(text("sample\tCD8A\tMS4A1\nS3\t3\t\nother\t7\t7\nS1\t1\t0\nS2\t2\t5.5\n"), "b.tsv", SAMPLES);
+    for (const t of [a, b]) {
+        equal(t.genes.join(), "CD8A,MS4A1", "genes:");
+        equal(Array.from(t.values.slice(0, 5)).join(), "1,2,3,0,5.5", "values:");
+        assert(Number.isNaN(t.values[5]), "empty cell should be NaN");
+    }
+});
+
+test("handles quotes, semicolons, BOM and duplicates", async () => {
+    const t = await readBulk(text('﻿"gene";"S1";"S2";"S3"\n"HLA-A, B";1;2;3\nX;1;1;1\nX;2;2;2\n'), "c.csv", SAMPLES);
+    equal(t.genes.join("|"), "HLA-A, B|X", "genes:");
+    equal(t.duplicates, 1, "duplicates:");
+    equal(Array.from(t.values.slice(3)).join(), "1,1,1", "first duplicate kept:");
+});
+
+test("reads the gzip-compressed example", async () => {
+    if (typeof DecompressionStream === "undefined") return "skipped (Node < 18)";
+    const t = await readBulk(EXAMPLE_BULK_GZ, "bulk.csv.gz", example.samples);
+    equal(t.genes.length, 19423, "genes:");
+});
+
+test("explains bulk tables that don't fit", async () => {
+    await rejects(readBulk(text("gene,A,B\nX,1,2\n"), "x.csv", SAMPLES), BulkError, /None of the result's samples were found/);
+    await rejects(readBulk(text("gene,S1,S2\nX,1,2\n"), "x.csv", SAMPLES), BulkError, /missing from the table: “S3”/);
+    await rejects(readBulk(text("gene,S1,S2,S3\nX,1,two,3\n"), "x.csv", SAMPLES), BulkError, /Non-numeric value “two” for gene “X”/);
+    await rejects(readBulk(text("gene,S1,S2,S3\nX,1,2\n"), "x.csv", SAMPLES), BulkError, /Line 2 has 3 columns/);
+    await rejects(readBulk(text("just one column\n"), "x.csv", SAMPLES), BulkError, /Could not find columns/);
+    await rejects(readBulk(new Uint8Array([0xff, 0xfe, 0x00]), "x.csv", SAMPLES), BulkError, /not UTF-8/);
+});
+
+// Exports -------------------------------------------------------------------------------------
+
+test("CSV export quotes text and leaves missing values empty", async () => {
+    if (typeof Blob === "undefined") return "skipped (Node < 18)";
+    const out = await csv(["gene", "value"], [["A,B", 1.5], ['say "hi"', null], ["C", NaN]]).text();
+    equal(out, 'gene,value\n"A,B",1.5\n"say ""hi""",\nC,\n', "csv:");
+});
+
+// Run -----------------------------------------------------------------------------------------
+
+let failed = 0;
+for (const { name, fn } of tests) {
+    try {
+        const note = await fn();
+        console.log(`  ok    ${name}${typeof note === "string" ? ` – ${note}` : ""}`);
+    } catch (err) {
+        failed++;
+        console.log(`  FAIL  ${name}\n        ${String(err.message).replace(/\n/g, "\n        ")}`);
+    }
+}
+console.log(`\n${tests.length - failed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
