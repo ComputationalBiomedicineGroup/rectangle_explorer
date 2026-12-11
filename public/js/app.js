@@ -8,19 +8,23 @@ import { loadHDF5, readResult } from "./result.js";
 import { readBulk } from "./bulk.js";
 import { cellTypeView, geneView, unknownView } from "./explore.js";
 import { drawFractionChart } from "./fraction-chart.js";
+import { drawBoxplot, quantile } from "./boxplot.js";
 import { mountExplorer } from "./explorer.js";
 import { addFigureExports, downloadCSV, slug } from "./exports.js";
 import { initDropzones } from "./theme.js";
+import { SingleCell } from "./sc.js";
+import { cellTypeSC, geneSC } from "./sc-views.js";
 
 const EXAMPLE = {
     result: "example/finotello_hao.rect.h5",
     bulk: "example/finotello_bulks_tpm.csv.gz",
+    sc: "example/hao_sub_example.h5ad",
 };
 const MAX_SERIES = 8;
 
 const $ = (selector, scope = document) => scope.querySelector(selector);
 const views = { start: $('[data-view="start"]'), analysis: $('[data-view="analysis"]') };
-const state = { result: null, bulk: null };
+const state = { result: null, bulk: null, sc: null, scFile: null, scError: null, scLoading: false };
 
 initDropzones();
 loadHDF5().catch(() => { /* reported when a file is opened */ });
@@ -35,19 +39,26 @@ form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const resultFile = $("[data-result-input]").files[0];
     const bulkFile = $("[data-bulk-input]").files[0];
+    const scFile = $("[data-sc-input]").files[0];
     if (!resultFile) return showError(openError, "Choose a Rectangle result file (.rect.h5).");
     await open(
         async () => ({ bytes: await bytesOf(resultFile), name: resultFile.name }),
         bulkFile ? async () => ({ bytes: await bytesOf(bulkFile), name: bulkFile.name }) : null,
+        scFile ? async () => scFile : null,
     );
 });
 
 $("[data-example]").addEventListener("click", () => open(
     () => fetchBytes(EXAMPLE.result),
     () => fetchBytes(EXAMPLE.bulk),
+    async () => {
+        const response = await fetch(EXAMPLE.sc);
+        if (!response.ok) throw new Error(`Could not load the example (${response.status}).`);
+        return new File([await response.blob()], EXAMPLE.sc.split("/").pop());
+    },
 ));
 
-async function open(loadResult, loadBulk) {
+async function open(loadResult, loadBulk, loadSC) {
     showError(openError, "");
     setBusy(true, "Reading the result…");
     try {
@@ -61,7 +72,11 @@ async function open(loadResult, loadBulk) {
         }
         state.result = result;
         state.bulk = bulk;
+        closeSC();
+        state.scLoading = Boolean(loadSC);  // so the explorer says it's coming
         render();
+        // The single-cell file is read in the background; the views fill in when it's ready.
+        if (loadSC) loadSC().then((file) => openSC(file)).catch((err) => scFailed(err));
     } catch (err) {
         console.error(err);
         showError(openError, err.message || "The file could not be read.");
@@ -108,6 +123,67 @@ $("[data-bulk-add]").addEventListener("change", async (e) => {
 
 $("[data-open-other]").addEventListener("click", () => show("start"));
 
+// Single-cell reference: read in a worker (sc-worker.js), only the parts that are needed
+
+$("[data-sc-add]").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (file && state.result) openSC(file);
+});
+
+$("[data-sc-column]").addEventListener("change", (e) => {
+    if (state.scFile) openSC(state.scFile, e.target.value);
+});
+
+async function openSC(file, column) {
+    closeSC();
+    const sc = new SingleCell();
+    state.sc = sc;
+    state.scFile = file;
+    state.scLoading = true;
+    const status = $("[data-sc-status]");
+    sc.onProgress = (message, fraction) => {
+        if (state.sc === sc) status.textContent = `${message}${fraction ? ` ${Math.round(fraction * 100)}%` : ""}`;
+    };
+    renderFiles();
+    try {
+        const markers = state.result.signature ? [...new Set([...state.result.signature.markers.values()].flat())] : [];
+        await sc.open(file, { cellTypeColumn: column, cellTypes: state.result.cellTypes, genes: markers });
+        if (state.sc !== sc) return;
+        state.scLoading = false;
+        status.textContent = "";
+        renderFiles();
+        renderExplorer(fileStem(state.result.filename));
+    } catch (err) {
+        if (state.sc === sc) scFailed(err);
+    }
+}
+
+function scFailed(err) {
+    console.error(err);
+    if (state.sc) state.sc.close();
+    state.sc = null;
+    state.scLoading = false;
+    $("[data-sc-status]").textContent = "";
+    showError($("[data-sc-error]"), err.message || "The single-cell file could not be read.");
+    renderFiles();
+    renderExplorer(fileStem(state.result.filename));
+}
+
+function closeSC() {
+    if (state.sc) state.sc.close();
+    state.sc = null;
+    state.scFile = null;
+    state.scLoading = false;
+    showError($("[data-sc-error]"), "");
+}
+
+let lastSC = {};
+document.addEventListener("themechange", () => {
+    if (lastSC.cellType) cellTypeSC(...lastSC.cellType);
+    if (lastSC.gene) geneSC(...lastSC.gene);
+});
+
 // Rendering -------------------------------------------------------------------------------
 
 function render() {
@@ -131,26 +207,60 @@ function render() {
     drawFractionChart(figure, chartData);
     addFigureExports(figure, () => `${stem}_fractions`);
 
+    const colors = new Map(cellTypeColors(result.cellTypes).map((t) => [t.name, t.color]));
+    colors.set("Unknown", "var(--series-unknown)");
+    const boxFigure = $("[data-boxplot-figure]");
+    drawBoxplot(boxFigure, chartData, colors);
+    addFigureExports(boxFigure, () => `${stem}_fractions_boxplot`);
+
     $("[data-summary]").replaceChildren(...result.cellTypes.map((name, j) => {
         const column = result.fractions.map((row) => row[j]);
+        const sorted = [...column].sort((a, b) => a - b);
         const tr = document.createElement("tr");
-        tr.append(cell(name), cell(fmt3(mean(column)), true), cell(fmt3(Math.min(...column)), true), cell(fmt3(Math.max(...column)), true));
+        tr.append(cell(name), cell(fmt3(quantile(sorted, 0.5)), true), cell(fmt3(mean(column)), true),
+            cell(fmt3(sorted[0]), true), cell(fmt3(sorted[sorted.length - 1]), true));
         return tr;
     }));
 
-    // Files and parameters
-    kv($("[data-files]"), [
-        ["Result", `${result.filename} · ${formatSize(result.size)}`],
-        ["Format", `v${result.formatVersion}${result.signature ? "" : " · no signature"}`],
-        ["Bulk", bulk ? `${bulk.filename} · ${bulk.genes.length.toLocaleString("en")} genes${bulk.duplicates ? ` (${bulk.duplicates} duplicates skipped)` : ""}` : "not added"],
-    ]);
-    $("[data-bulk-add-label]").textContent = bulk ? "Replace bulk expression" : "Add bulk expression";
+    renderFiles();
     const params = Object.entries(result.parameters);
     $("[data-parameters-block]").hidden = !params.length;
     kv($("[data-parameters]"), params.map(([k, v]) => [k, String(v)]));
 
     renderExplorer(stem);
     show("analysis");
+}
+
+function renderFiles() {
+    const { result, bulk, sc } = state;
+    const info = sc && sc.info;
+    let scText = "not added";
+    if (state.scLoading) scText = state.scFile ? `${state.scFile.name} · reading…` : "loading…";
+    else if (info) scText = `${state.scFile.name} · ${formatSize(state.scFile.size)} · ${info.cells.toLocaleString("en")} cells × ${info.geneCount.toLocaleString("en")} genes` +
+        (info.umap ? "" : " · no UMAP");
+    kv($("[data-files]"), [
+        ["Result", `${result.filename} · ${formatSize(result.size)}`],
+        ["Format", `v${result.formatVersion}${result.signature ? "" : " · no signature"}`],
+        ["Bulk", bulk ? `${bulk.filename} · ${bulk.genes.length.toLocaleString("en")} genes${bulk.duplicates ? ` (${bulk.duplicates} duplicates skipped)` : ""}` : "not added"],
+        ["Single cell", scText],
+    ]);
+    $("[data-bulk-add-label]").textContent = bulk ? "Replace bulk expression" : "Add bulk expression";
+    $("[data-sc-add-label]").textContent = sc || state.scLoading ? "Replace single-cell reference" : "Add single-cell reference";
+
+    const field = $("[data-sc-column-field]");
+    field.hidden = !info;
+    if (info) {
+        const select = $("[data-sc-column]");
+        select.replaceChildren(...(info.column ? [] : [option("", "Choose a column")]), ...info.obsColumns.map((c) => option(c, c)));
+        select.value = info.column || "";
+    }
+}
+
+function option(value, label) {
+    const o = document.createElement("option");
+    o.value = value;
+    o.textContent = label;
+    return o;
 }
 
 function renderExplorer(stem) {
@@ -200,6 +310,20 @@ function renderExplorer(stem) {
         hasBulk: Boolean(bulk),
         noBulkMessage: "Add the bulk table you deconvolved (under Files, above) to see this gene across your samples.",
         fileStem: stem,
+        onCellType: (panel, name, view, showGene) => {
+            if (state.scLoading) {
+                return cellTypeSC(panel, { sc: null, scError: "Reading the single-cell file… (progress under Files, above)", cellType: name, markers: [] });
+            }
+            let color = (cellTypeColors(result.cellTypes).find((t) => t.name === name) || {}).color;
+            // Cell types folded into "Other" have a grey that wouldn't stand out from the other cells.
+            if (!color || color === "var(--series-other)") color = "var(--ink)";
+            lastSC.cellType = [panel, { sc: state.sc, cellType: name, markers: view.genes.map((g) => g.gene), color, onGene: showGene, fileStem: stem }];
+            cellTypeSC(...lastSC.cellType);
+        },
+        onGene: (panel, gene, isCurrent) => {
+            lastSC.gene = [panel, { sc: state.sc, gene, isCurrent, fileStem: stem }];
+            geneSC(...lastSC.gene);
+        },
     });
 }
 

@@ -94,6 +94,16 @@
                     </div>
                     <div class="field-help">The bulk table you deconvolved (e.g. TPM), genes × samples or samples × genes.</div>
                 </div>
+                <div class="field">
+                    <label for="sc-file">Single-cell reference <span class="optional">optional</span></label>
+                    <div class="dropzone">
+                        <input id="sc-file" type="file" accept=".h5ad,.h5" data-sc-input>
+                        <span class="dropzone-title">Drop a file here or click to choose</span>
+                        <span class="dropzone-hint">AnnData · .h5ad</span>
+                        <span class="dropzone-file" aria-live="polite"></span>
+                    </div>
+                    <div class="field-help">The reference the signature was built from, with cell-type labels in <code>obs</code> and, for the UMAP, <code>obsm["X_umap"]</code>. Large files are fine: only the needed parts are read.</div>
+                </div>
             </div>
             <div class="alert alert-error" role="alert" data-open-error hidden></div>
             <div class="open-actions">
@@ -110,13 +120,14 @@
 
 estimations, signature_result = rectangle.rectangle(sc_adata, bulks)
 rectangle.write_result("my_analysis.rect.h5", estimations, signature_result)
-bulks.to_csv("my_bulks.csv")</code></pre>
-            <p class="muted">The example is the Finotello et al. 2019 PBMC bulks (9 samples) deconvolved with the Hao et al. 2021 single-cell reference (11 cell types).</p>
+bulks.to_csv("my_bulks.csv")
+sc_adata.write_h5ad("my_reference.h5ad")  # optional; run sc.tl.umap(sc_adata) first for the UMAP</code></pre>
+            <p class="muted">The example is the Finotello et al. 2019 PBMC bulks (9 samples) deconvolved with the Hao et al. 2021 single-cell reference (11 cell types), with 2,834 of the reference's cells (up to 400 per cell type) for the single-cell views.</p>
 
             <h2 class="section-title" id="privacy">Privacy</h2>
             <ul class="privacy-points">
                 <li><strong>Nothing to send data to.</strong> The explorer is a set of static files. There is no server program, database or account that could receive your data.</li>
-                <li><strong>Everything happens on your computer.</strong> Your browser reads the files you choose and computes the figures, tables and exports locally. Downloads are created in the browser too.</li>
+                <li><strong>Everything happens on your computer.</strong> Your browser reads the files you choose and computes the figures, tables and exports locally. Large single-cell files are read straight from your disk, a part at a time. Downloads are created in the browser too.</li>
                 <li><strong>Blocked by the browser.</strong> The page's security policy only allows it to load its own files and forbids connections to any other site. Once loaded, it also works offline.</li>
                 <li><strong>You can check it.</strong> Open your browser's developer tools, go to the Network tab and open a file: no request carries your data.</li>
             </ul>
@@ -149,12 +160,22 @@ bulks.to_csv("my_bulks.csv")</code></pre>
             </figure>
 
             <div>
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead><tr><th>Cell type</th><th class="num">Mean</th><th class="num">Min</th><th class="num">Max</th></tr></thead>
-                        <tbody data-summary></tbody>
-                    </table>
-                </div>
+                <figure class="figure" data-boxplot-figure>
+                    <div class="figure-plot">
+                        <svg viewBox="0 0 520 300" role="img" aria-label="Estimated fraction of each cell type across samples: boxes with one dot per sample"></svg>
+                        <div class="tooltip" role="presentation"></div>
+                    </div>
+                    <figcaption class="figure-caption">Each dot is a sample. Boxes span the middle half of the samples, the line is the median.</figcaption>
+                </figure>
+                <details class="table-toggle">
+                    <summary>Show as table</summary>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead><tr><th>Cell type</th><th class="num">Median</th><th class="num">Mean</th><th class="num">Min</th><th class="num">Max</th></tr></thead>
+                            <tbody data-summary></tbody>
+                        </table>
+                    </div>
+                </details>
 
                 <h2 class="section-title">Files</h2>
                 <dl class="kv" data-files></dl>
@@ -166,6 +187,18 @@ bulks.to_csv("my_bulks.csv")</code></pre>
                     <span class="open-status" data-bulk-status aria-live="polite"></span>
                 </div>
                 <div class="alert alert-error" role="alert" data-bulk-error hidden></div>
+                <div class="bulk-add">
+                    <label class="btn btn-ghost btn-sm file-button">
+                        <span data-sc-add-label>Add single-cell reference</span>
+                        <input type="file" accept=".h5ad,.h5" data-sc-add>
+                    </label>
+                    <span class="open-status" data-sc-status aria-live="polite"></span>
+                </div>
+                <div class="field sc-column-field" data-sc-column-field hidden>
+                    <label for="sc-column">Cell types in the single-cell file</label>
+                    <select id="sc-column" data-sc-column></select>
+                </div>
+                <div class="alert alert-error" role="alert" data-sc-error hidden></div>
 
                 <div data-parameters-block hidden>
                     <h2 class="section-title">Parameters</h2>
@@ -210,6 +243,18 @@ bulks.to_csv("my_bulks.csv")</code></pre>
                     <div data-chart="score"></div>
                     <figcaption class="figure-caption"></figcaption>
                 </figure>
+                <div class="sc-block" data-sc-cell-type>
+                    <h4 class="sc-title">In the single cells</h4>
+                    <div class="explore-empty" data-sc-empty hidden><p></p></div>
+                    <figure class="figure" data-sc-umap-figure hidden>
+                        <div data-chart="umap-type"></div>
+                        <figcaption class="figure-caption"></figcaption>
+                    </figure>
+                    <figure class="figure" data-sc-dot-figure hidden>
+                        <div data-chart="dotplot"></div>
+                        <figcaption class="figure-caption"></figcaption>
+                    </figure>
+                </div>
             </div>
 
             <div class="explore-panel" data-panel="unknown" hidden>
@@ -235,6 +280,11 @@ bulks.to_csv("my_bulks.csv")</code></pre>
                 <div class="explore-empty" data-bulk-missing hidden><p></p></div>
                 <figure class="figure" data-reference hidden>
                     <div data-chart="reference"></div>
+                    <figcaption class="figure-caption"></figcaption>
+                </figure>
+                <p class="explore-status" data-sc-gene-status hidden></p>
+                <figure class="figure" data-sc-gene-figure hidden>
+                    <div data-chart="umap-gene"></div>
                     <figcaption class="figure-caption"></figcaption>
                 </figure>
                 <div class="table-exports"><button type="button" class="link-button" data-export="gene">Download samples (CSV)</button></div>

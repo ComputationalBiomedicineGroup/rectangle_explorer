@@ -22,7 +22,8 @@ document.addEventListener("themechange", () => {
     if (redrawHeatmap) redrawHeatmap();
 });
 
-/** options: { fractions: {samples, cell_types, values}, explore(view, name), hasBulk, noBulkMessage, fileStem } */
+/** options: { fractions: {samples, cell_types, values}, explore(view, name), hasBulk, noBulkMessage, fileStem,
+    onCellType(panel, name, result, showGene), onGene(panel, gene, isCurrent) } (the last two optional) */
 export function mountExplorer(root, options) {
     const fractions = options.fractions;
     const data = { cellType: null, unknown: null, gene: null };
@@ -96,6 +97,7 @@ export function mountExplorer(root, options) {
                 `Each dot is a sample: the mean z-scored bulk expression of ${name}'s marker genes vs. its estimated fraction` +
                 (result.score_r === null ? "." : ` (Pearson r = ${result.score_r.toFixed(2)}).`));
         }
+        if (options.onCellType) options.onCellType(panel, name, result, (gene) => showGene(gene, name));
         const first = result.genes[0];
         if (first) showGene(first.gene, name);
     }
@@ -176,6 +178,7 @@ export function mountExplorer(root, options) {
             bars(refFigure.querySelector('[data-chart="reference"]'), result.reference_cell_types, result.cpm, versus);
             text(refFigure, "figcaption", `${result.gene} in the single-cell reference: pseudo-bulk CPM per cell type, as used to build the signature.`);
         }
+        if (options.onGene) options.onGene(panel, result.gene, () => current.gene === gene);
     }
 
     // Data -------------------------------------------------------------------

@@ -229,6 +229,105 @@ test("the security policy allows the inline theme script and blocks other sites"
     assert(/default-src 'self'/.test(policy) && /form-action 'none'/.test(policy), "default-src/form-action changed");
 });
 
+// Single-cell reader (sc-worker.js, run here without a worker) ------------------------------
+//
+// Expected values come from scanpy on the same files (scripts/make_sc_test_data.py).
+
+const SC_EXPECTED = JSON.parse(readFileSync(here("expected/hao_sub_example_sc.json"), "utf8"));
+const workerOut = [];
+globalThis.self = { postMessage: (m) => workerOut.push(m) };
+await import("../public/js/sc-worker.js");
+const FileClass = globalThis.File ?? (await import("node:buffer")).File;  // undefined before Node 18.13
+
+async function worker(message) {
+    workerOut.length = 0;
+    await globalThis.self.onmessage({ data: { id: 1, ...message } });
+    return workerOut.filter((m) => m.type !== "progress").pop();
+}
+
+function scFile(path) {
+    return new FileClass([readFileSync(here(path))], path.split("/").pop());
+}
+
+function close(a, b, message, tol = 1e-4) {
+    if (!(Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)))) throw new Error(`${message}: expected ${b}, got ${a}`);
+}
+
+function checkSummary(opened, expected, label) {
+    const types = opened.categories;
+    Object.entries(expected.cells).forEach(([t, n]) => equal(opened.cellCounts[types.indexOf(t)], n, `${label} cells of ${t}`));
+    const n = opened.genes.length;
+    Object.entries(expected.genes).forEach(([gene, perType]) => {
+        const g = opened.genes.indexOf(gene);
+        assert(g >= 0, `${label}: ${gene} missing`);
+        types.forEach((t, c) => {
+            close(opened.mean[c * n + g], perType[t].mean, `${label} ${gene} mean in ${t}`);
+            close(opened.fraction[c * n + g], perType[t].fraction, `${label} ${gene} fraction in ${t}`);
+        });
+    });
+}
+
+async function checkGene(gene, expected, label) {
+    const msg = await worker({ type: "gene", gene });
+    equal(msg.cells.length, expected._count, `${label} ${gene} expressing cells`);
+    expected._cells.forEach((cell, k) => {
+        equal(msg.cells[k], cell, `${label} ${gene} cell ${k}`);
+        close(msg.values[k], expected._values[k], `${label} ${gene} value ${k}`);
+    });
+}
+
+test("reads the single-cell example like scanpy", async () => {
+    if (!FileClass) return "skipped (Node < 18.13)";
+    const e = SC_EXPECTED.example;
+    const opened = await worker({ type: "open", file: scFile("../public/example/hao_sub_example.h5ad"), cellTypes: ["T cells CD8", "B cells"], genes: ["CD8A"] });
+    equal(opened.type, "opened", opened.message);
+    equal(opened.cells, e.shape[0], "cells");
+    equal(opened.geneCount, e.shape[1], "genes");
+    equal(opened.column, "cell_type", "guessed cell-type column");
+    equal(opened.layout, "csr", "layout");
+    equal(opened.normalised, "log1p(counts per 10,000)", "normalisation");
+    e.umap_first.forEach(([x, y], i) => { close(opened.umap[2 * i], x, "umap x"); close(opened.umap[2 * i + 1], y, "umap y"); });
+    checkSummary(opened, e, "example");
+    equal(opened.tracked.CD8A.cells.length, e.genes.CD8A._count, "tracked CD8A cells");
+    await checkGene("MS4A1", e.genes.MS4A1, "example");  // not tracked: one more pass
+    return `${opened.cells} cells`;
+});
+
+test("reads CSC counts with a plain string cell-type column", async () => {
+    if (!FileClass) return "skipped (Node < 18.13)";
+    const opened = await worker({ type: "open", file: scFile("fixtures/sc_small_csc.h5ad"), cellTypeColumn: "cell_type" });
+    equal(opened.type, "opened", opened.message);
+    equal(opened.layout, "csc", "layout");
+    equal(opened.umap, null, "no UMAP");
+    checkSummary(opened, SC_EXPECTED.csc, "csc");
+    await checkGene("LYZ", SC_EXPECTED.csc.genes.LYZ, "csc");
+});
+
+test("uses dense log-normalised values as stored", async () => {
+    if (!FileClass) return "skipped (Node < 18.13)";
+    const opened = await worker({ type: "open", file: scFile("fixtures/sc_small_dense.h5ad"), cellTypes: ["Monocytes"] });
+    equal(opened.type, "opened", opened.message);
+    equal(opened.layout, "dense", "layout");
+    equal(opened.normalised, "as stored", "normalisation");
+    equal(opened.column, "cell_type", "guessed column");
+    checkSummary(opened, SC_EXPECTED.dense, "dense");
+    await checkGene("NKG7", SC_EXPECTED.dense.genes.NKG7, "dense");
+});
+
+test("explains single-cell files it can't read", async () => {
+    if (!FileClass) return "skipped (Node < 18.13)";
+    let msg = await worker({ type: "open", file: new FileClass([text("gene,a\nX,1\n")], "table.h5ad") });
+    equal(msg.type, "error", "csv");
+    assert(/not an HDF5 file/.test(msg.message), msg.message);
+    msg = await worker({ type: "open", file: new FileClass([EXAMPLE_RESULT], "result.h5ad") });
+    equal(msg.type, "error", "rectangle result");
+    assert(/not an AnnData/.test(msg.message), msg.message);
+    msg = await worker({ type: "open", file: scFile("fixtures/sc_small_csc.h5ad"), cellTypes: ["no such type"] });
+    equal(msg.type, "opened", "without a matching column it still opens");
+    equal(msg.column, null, "no column guessed");
+    equal(msg.mean, null, "no summary without cell types");
+});
+
 // Run -----------------------------------------------------------------------------------------
 
 let failed = 0;
